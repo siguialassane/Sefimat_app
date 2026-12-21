@@ -1,7 +1,9 @@
+import { flushSync } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Copy, Download, RefreshCw, Trash2 } from "lucide-react";
 import { supabase as memberClient } from "@/lib/supabase";
 import { MemberBadge } from "@/components/MemberBadge";
+import { A6_HEIGHT, A6_WIDTH, BADGES_PER_BATCH, badgeSlot, groupBadgeMembers, memberGroupName } from "@/lib/memberBadgeBatches";
 import { COMMISSIONS } from "@/lib/commissions";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,6 +16,11 @@ export function MemberManagement() {
     const [search, setSearch] = useState("");
     const [busy, setBusy] = useState(false);
     const badgeRef = useRef(null);
+    const batchBadgeRef = useRef(null);
+    const batchRunning = useRef(false);
+    const [batchMember, setBatchMember] = useState(null);
+    const [batchProgress, setBatchProgress] = useState(null);
+    const [completedLots, setCompletedLots] = useState({});
     const siteOrigin = import.meta.env.VITE_PUBLIC_SITE_URL ||
         (["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
             ? "https://sefimat-app.vercel.app" : window.location.origin);
@@ -39,11 +46,11 @@ export function MemberManagement() {
     };
 
     useEffect(() => {
-        load();
+        const initialLoad = setTimeout(load, 0);
         const channel = memberClient.channel("membres-organisation")
             .on("postgres_changes", { event: "*", schema: "public", table: "membres_organisation" }, () => { load(); })
             .subscribe();
-        return () => { memberClient.removeChannel(channel); };
+        return () => { clearTimeout(initialLoad); memberClient.removeChannel(channel); };
     }, []);
 
     const remove = async (member) => {
@@ -73,11 +80,77 @@ export function MemberManagement() {
         } catch (error) { notify.error(error.message || "Impossible de générer le badge."); }
         finally { setBusy(false); }
     };
+    const downloadBatch = async (group, lot) => {
+        if (busy || batchRunning.current) return;
+        const rows = group.rows.slice(lot * BADGES_PER_BATCH, (lot + 1) * BADGES_PER_BATCH);
+        if (!rows.length) return;
+        batchRunning.current = true;
+        setBusy(true);
+        setBatchProgress({ name: group.name, lot, done: 0, total: rows.length });
+        try {
+            const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
+            const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+            const width = pdf.internal.pageSize.getWidth();
+            const height = pdf.internal.pageSize.getHeight();
+            let page = 0;
+            for (const [index, member] of rows.entries()) {
+                // Yield between captures so the progress bar can paint and the page stays responsive.
+                await new Promise((resolve) => setTimeout(resolve, 30));
+                flushSync(() => setBatchMember(member));
+                const node = batchBadgeRef.current;
+                if (!node) throw new Error("L’onglet Membres a été fermé.");
+                let imageTimer;
+                try {
+                    await Promise.race([
+                        Promise.all([...node.querySelectorAll("img")].map((img) => img.decode())),
+                        new Promise((_, reject) => {
+                            imageTimer = setTimeout(() => reject(new Error("Délai dépassé")), 10000);
+                        }),
+                    ]);
+                } catch {
+                    throw new Error(`Image du badge indisponible pour ${member.nom} ${member.prenom}. Actualisez la liste puis réessayez.`);
+                } finally { clearTimeout(imageTimer); }
+                const canvas = await html2canvas(node, {
+                    scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false, imageTimeout: 10000,
+                });
+                try {
+                    if (!batchBadgeRef.current) throw new Error("L’onglet Membres a été fermé.");
+                    const slot = badgeSlot(index, width, height);
+                    if (slot.page > page) { pdf.addPage(); page = slot.page; }
+                    pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG",
+                        slot.x, slot.y, A6_WIDTH, A6_HEIGHT);
+                    setBatchProgress({ name: group.name, lot, done: index + 1, total: rows.length });
+                } finally { canvas.width = canvas.height = 0; }
+            }
+            for (let i = 1; i <= pdf.getNumberOfPages(); i++) {
+                pdf.setPage(i);
+                pdf.setDrawColor(155);
+                pdf.setLineWidth(0.15);
+                pdf.line(width / 2, 0, width / 2, height);
+                pdf.line(0, height / 2, width, height / 2);
+            }
+            const safeName = group.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                .replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
+            pdf.save(`badges-${safeName || "cellule"}-lot-${lot + 1}.pdf`);
+            setCompletedLots((prev) => ({ ...prev, [group.name]: [...new Set([...(prev[group.name] || []), lot])] }));
+        } catch (error) {
+            notify.error(error.message || "Impossible de générer ce lot. Réessayez.");
+        } finally {
+            batchRunning.current = false;
+            setBatchMember(null);
+            setBatchProgress(null);
+            setBusy(false);
+        }
+    };
     const copyLink = async () => {
         try { await navigator.clipboard.writeText(registrationLink); notify.success("Lien copié."); }
         catch { notify.error("Impossible de copier le lien. Sélectionnez-le pour le copier."); }
     };
     const filtered = members.filter((member) => `${member.nom} ${member.prenom} ${member.commission}`.toLowerCase().includes(search.toLowerCase()));
+
+    const allGroups = groupBadgeMembers(members);
+    const visibleIds = new Set(filtered.map(({ id }) => id));
+    const visibleGroups = allGroups.filter((group) => group.rows.some(({ id }) => visibleIds.has(id)));
 
     const commissionCounts = members.reduce((counts, member) => {
         const name = member.commission || "Non renseignée";
@@ -118,9 +191,57 @@ export function MemberManagement() {
                     </div>
                 </details>
             </Card>
+            {batchMember && <div aria-hidden="true" style={{ position: "fixed", left: -10000, top: 0 }}>
+                <MemberBadge member={batchMember} badgeRef={batchBadgeRef} />
+            </div>}
             {
                 <div className="grid lg:grid-cols-2 gap-6">
-                    <Card className="overflow-hidden"><div className="p-4 space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold">Membres ({filtered.length})</h3><Button variant="outline" size="sm" onClick={load} aria-label="Actualiser la liste"><RefreshCw className="h-4 w-4" /></Button></div><Input placeholder="Rechercher un membre ou une commission" value={search} onChange={(e) => setSearch(e.target.value)} /></div><div className="divide-y divide-border-light dark:divide-border-dark max-h-[600px] overflow-y-auto">{filtered.length === 0 ? <p className="p-5 text-text-secondary text-sm">Aucun membre trouvé.</p> : filtered.map((member) => <div key={member.id} className="p-4 flex items-center gap-3"><button type="button" onClick={() => setSelected(member)} className="flex items-center gap-3 text-left flex-1 min-w-0">{member.photo_url ? <img src={member.photo_url} alt="" className="h-11 w-11 rounded-full object-cover bg-gray-100" /> : <span className="h-11 w-11 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center shrink-0">{member.nom?.charAt(0)}</span>}<span className="min-w-0"><span className="block font-semibold truncate">{member.nom} {member.prenom}</span><span className="block text-xs text-text-secondary truncate">{member.commission}</span></span></button><Button variant="outline" size="sm" onClick={() => remove(member)} disabled={busy} aria-label={`Supprimer ${member.nom} ${member.prenom}`}><Trash2 className="h-4 w-4 text-red-600" /></Button></div>)}</div></Card>
+                    <Card className="overflow-hidden">
+                        <div className="p-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <h3 className="font-semibold">Membres ({filtered.length})</h3>
+                                <Button variant="outline" size="sm" onClick={load} disabled={busy} aria-label="Actualiser la liste"><RefreshCw className="h-4 w-4" /></Button>
+                            </div>
+                            <Input placeholder="Rechercher un membre ou une commission" disabled={busy} value={search} onChange={(e) => setSearch(e.target.value)} />
+                            <p className="text-xs text-text-secondary">PDF A4 : 4 badges A6 par page. Imprimez à 100 % (taille réelle). Les lots incluent tous les membres de la commission.</p>
+                        </div>
+                        <div className="divide-y divide-border-light dark:divide-border-dark max-h-[600px] overflow-y-auto">
+                            {visibleGroups.length === 0 && <p className="p-5 text-text-secondary text-sm">Aucun membre trouvé.</p>}
+                            {visibleGroups.map((group) => {
+                                const lots = Math.ceil(group.rows.length / BADGES_PER_BATCH);
+                                const progress = batchProgress?.name === group.name ? batchProgress : null;
+                                return <section key={group.name}>
+                                    <div className="bg-gray-50 dark:bg-gray-800 p-4 space-y-2">
+                                        <h4 className="font-semibold">{group.name} <span className="text-sm text-text-secondary">({group.rows.length})</span></h4>
+                                        <div className="flex flex-wrap gap-2">
+                                            {Array.from({ length: lots }, (_, lot) => {
+                                                const first = lot * BADGES_PER_BATCH + 1;
+                                                const last = Math.min((lot + 1) * BADGES_PER_BATCH, group.rows.length);
+                                                const completed = completedLots[group.name]?.includes(lot);
+                                                return <Button key={lot} variant="outline" size="sm" disabled={busy}
+                                                    onClick={() => downloadBatch(group, lot)} className="gap-2">
+                                                    <Download className="h-4 w-4" />
+                                                    {completed ? "Retélécharger" : "Télécharger"} le lot {lot + 1} ({first} à {last})
+                                                </Button>;
+                                            })}
+                                        </div>
+                                        {progress && <div className="space-y-1" role="status" aria-live="polite">
+                                            <p className="text-xs">Lot {progress.lot + 1} : {progress.done}/{progress.total} badges préparés</p>
+                                            <progress className="w-full" aria-label={`Progression du lot ${progress.lot + 1}`}
+                                                value={progress.done} max={progress.total} />
+                                        </div>}
+                                    </div>
+                                    {group.rows.filter(({ id }) => visibleIds.has(id)).map((member) => <div key={member.id} className="p-4 flex items-center gap-3 border-t border-border-light dark:border-border-dark">
+                                        <button type="button" onClick={() => setSelected(member)} disabled={busy} className="flex items-center gap-3 text-left flex-1 min-w-0">
+                                            {member.photo_url ? <img src={member.photo_url} alt="" loading="lazy" className="h-11 w-11 rounded-full object-cover bg-gray-100" /> : <span className="h-11 w-11 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center shrink-0">{member.nom?.charAt(0)}</span>}
+                                            <span className="min-w-0"><span className="block font-semibold truncate">{member.nom} {member.prenom}</span><span className="block text-xs text-text-secondary truncate">{memberGroupName(member)}</span></span>
+                                        </button>
+                                        <Button variant="outline" size="sm" onClick={() => remove(member)} disabled={busy} aria-label={`Supprimer ${member.nom} ${member.prenom}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>
+                                    </div>)}
+                                </section>;
+                            })}
+                        </div>
+                    </Card>
                     <Card className="p-5"><h3 className="font-semibold mb-4">Prévisualisation</h3>{selected ? <><div className="overflow-x-auto"><MemberBadge member={selected} badgeRef={badgeRef} /></div><div className="text-sm text-text-secondary mt-4 space-y-1"><p>{selected.telephone}</p><p>{selected.email}</p></div><Button className="mt-4 gap-2" onClick={download} disabled={busy}><Download className="h-4 w-4" /> Télécharger le badge PDF</Button></> : <p className="text-text-secondary">Sélectionnez un membre pour voir son badge.</p>}</Card>
                 </div>
             }
