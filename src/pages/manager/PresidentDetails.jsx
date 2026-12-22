@@ -139,8 +139,7 @@ export function PresidentDetails() {
     const recents = useMemo(
         () =>
             [...dossiers]
-                .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-                .slice(0, 10),
+                .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)),
         [dossiers]
     );
 
@@ -334,7 +333,7 @@ export function PresidentDetails() {
 
                 <Card className="overflow-hidden lg:col-span-2">
                     <CardHeader className="border-b border-border-light dark:border-border-dark">
-                        <CardTitle>Dossiers récents</CardTitle>
+                        <CardTitle>Tous les inscrits</CardTitle>
                         <CardDescription>Les 10 dernières inscriptions</CardDescription>
                     </CardHeader>
                     <CardContent className="p-0">

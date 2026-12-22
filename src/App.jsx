@@ -7,6 +7,9 @@ import { AdminLayout, FinanceLayout, PresidentLayout, ScientifiqueLayout, Manage
 
 const PublicRegistration = lazy(() => import("@/pages/PublicRegistration").then((module) => ({ default: module.PublicRegistration })));
 const MemberRegistration = lazy(() => import("@/pages/MemberRegistration").then((module) => ({ default: module.MemberRegistration })));
+const BureauRegistration = lazy(() => import("@/pages/BureauRegistration").then((module) => ({ default: module.BureauRegistration })));
+const BureauAccounts = lazy(() => import("@/pages/manager/BureauAccounts").then((module) => ({ default: module.BureauAccounts })));
+const ChangePassword = lazy(() => import("@/pages/ChangePassword").then((module) => ({ default: module.ChangePassword })));
 const Login = lazy(() => import("@/pages/Login").then((module) => ({ default: module.Login })));
 const Dashboard = lazy(() => import("@/pages/Dashboard").then((module) => ({ default: module.Dashboard })));
 const RegistrationManagement = lazy(() => import("@/pages/RegistrationManagement").then((module) => ({ default: module.RegistrationManagement })));
@@ -32,11 +35,13 @@ const AllRegistrations = lazy(() => import("@/pages/president/AllRegistrations")
 const SectionDashboard = lazy(() => import("@/pages/president/SectionDashboard.jsx").then((module) => ({ default: module.SectionDashboard })));
 const SectionRegistrations = lazy(() => import("@/pages/president/SectionRegistrations.jsx").then((module) => ({ default: module.SectionRegistrations })));
 const ScientifiqueDashboard = lazy(() => import("@/pages/scientifique/ScientifiqueDashboard").then((module) => ({ default: module.ScientifiqueDashboard })));
+const DossiersSections = lazy(() => import("@/pages/scientifique/DossiersSections").then((module) => ({ default: module.DossiersSections })));
 const TestEntree = lazy(() => import("@/pages/scientifique/TestEntree").then((module) => ({ default: module.TestEntree })));
 const GestionNotes = lazy(() => import("@/pages/scientifique/GestionNotes").then((module) => ({ default: module.GestionNotes })));
 const ListeClasses = lazy(() => import("@/pages/scientifique/ListeClasses").then((module) => ({ default: module.ListeClasses })));
 const ConfigClasses = lazy(() => import("@/pages/scientifique/ConfigClasses").then((module) => ({ default: module.ConfigClasses })));
 const GestionBulletins = lazy(() => import("@/pages/scientifique/GestionBulletins").then((module) => ({ default: module.default })));
+const ManagerRegistrations = lazy(() => import("@/pages/manager/ManagerRegistrations").then((module) => ({ default: module.ManagerRegistrations })));
 const ManagerDashboard = lazy(() => import("@/pages/manager/ManagerDashboard").then((module) => ({ default: module.ManagerDashboard })));
 const PresidentsManagement = lazy(() => import("@/pages/manager/PresidentsManagement").then((module) => ({ default: module.PresidentsManagement })));
 const PresidentDetails = lazy(() => import("@/pages/manager/PresidentDetails").then((module) => ({ default: module.PresidentDetails })));
@@ -77,6 +82,8 @@ function App() {
                 <Route path="/inscription" element={<PublicRegistration />} />
                 <Route path="/inscription-membre" element={<MemberRegistration />} />
                 <Route path="/login" element={<Login />} />
+                <Route path="/inscription-bureau" element={<BureauRegistration />} />
+                <Route path="/compte/mot-de-passe" element={<ProtectedRoute allowedRoles={["manager", "manager_section", "secretaire", "financier", "scientifique", "president"]}><ChangePassword /></ProtectedRoute>} />
                 {/* Photo par téléphone : page publique, jeton à usage unique */}
                 <Route path="/scan/:token" element={<ScanPhoto />} />
 
@@ -86,6 +93,7 @@ function App() {
                   <Route path="dashboard" element={<SectionDashboard />} />
                   <Route path="inscription" element={<PresidentRegistration />} />
                   <Route path="inscriptions" element={<SectionRegistrations />} />
+                  <Route path="inscriptions/:inscriptionId/modifier" element={<PresidentRegistration />} />
                   <Route path="paiements" element={<PresidentPayments />} />
                 </Route>
 
@@ -136,22 +144,27 @@ function App() {
                 }>
                   <Route index element={<Navigate to="/scientifique/dashboard" replace />} />
                   <Route path="dashboard" element={<ScientifiqueDashboard />} />
+                  <Route path="dossiers-sections" element={<DossiersSections />} />
                   <Route path="test-entree" element={<TestEntree />} />
                   <Route path="notes" element={<GestionNotes />} />
                   <Route path="classes" element={<ListeClasses />} />
                   <Route path="bulletins" element={<GestionBulletins />} />
+                  <Route path="badges" element={<BadgeManagement />} />
                   <Route path="config" element={<ConfigClasses />} />
                 </Route>
 
                 {/* Manager Routes */}
                 <Route path="/manager" element={
-                  <ProtectedRoute allowedRoles={["manager"]}>
+                  <ProtectedRoute allowedRoles={["manager", "manager_section"]}>
                     <ManagerLayout />
                   </ProtectedRoute>
                 }>
                   <Route index element={<Navigate to="/manager/dashboard" replace />} />
                   <Route path="dashboard" element={<ManagerDashboard />} />
+                  <Route path="inscrits/guichet" element={<ManagerRegistrations />} />
+                  <Route path="inscrits/president/:id" element={<ManagerRegistrations />} />
                   <Route path="presidents" element={<PresidentsManagement />} />
+                  <Route path="comptes" element={<ProtectedRoute allowedRoles={["manager"]}><BureauAccounts /></ProtectedRoute>} />
                   <Route path="presidents/:id" element={<PresidentDetails />} />
                 </Route>
 

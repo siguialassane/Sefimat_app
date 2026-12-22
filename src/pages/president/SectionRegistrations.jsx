@@ -1,3 +1,4 @@
+import { useSectionRefresh } from "@/hooks/useSectionRefresh";
 import { useState, useEffect } from "react";
 import { useOutletContext, useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,13 +10,14 @@ import {
     ArrowLeft,
     Search,
     Eye,
+    Pencil,
     Users,
     RefreshCw,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 
 export function SectionRegistrations() {
     const context = useOutletContext();
+    const supabase = context.supabase;
     const president = context?.president;
     const navigate = useNavigate();
     const [loading, setLoading] = useState(true);
@@ -34,10 +36,10 @@ export function SectionRegistrations() {
         filterInscriptions();
     }, [searchTerm, filterStatus, inscriptions]);
 
-    const loadSectionRegistrations = async () => {
+    const loadSectionRegistrations = async (silent = false) => {
         if (!president?.id) return;
         
-        setLoading(true);
+        if (silent !== true) setLoading(true);
         try {
             const { data } = await supabase
                 .from('inscriptions')
@@ -55,6 +57,8 @@ export function SectionRegistrations() {
             setLoading(false);
         }
     };
+
+    useSectionRefresh(president?.id, loadSectionRegistrations);
 
     const filterInscriptions = () => {
         let filtered = inscriptions;
@@ -227,6 +231,12 @@ export function SectionRegistrations() {
                                                 </div>
                                             </div>
 
+                                            {inscription.created_by === "president" && (
+                                                <Button size="sm" variant="outline" className="gap-1"
+                                                    onClick={() => navigate(`${inscription.id}/modifier`)}>
+                                                    <Pencil className="h-4 w-4" aria-hidden="true" /> Modifier
+                                                </Button>
+                                            )}
                                             <Button
                                                 size="sm"
                                                 variant="outline"

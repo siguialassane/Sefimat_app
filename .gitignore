@@ -31,3 +31,9 @@ run-sql.js
 verify-stats.js
 
 .vercel
+
+# Secrets et fichiers temporaires locaux
+.env
+.env.*
+!.env.example
+supabase/.temp/

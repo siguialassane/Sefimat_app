@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+supabase/
+.agents/
+.qwen/
+*.sql
+debug-*.js
+test-*.js
+query-db.js
+run-*.js

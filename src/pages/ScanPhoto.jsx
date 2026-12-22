@@ -1,9 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Camera, CheckCircle, AlertTriangle, Clock } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { createCapabilityClient } from "@/lib/supabase";
 import { uploadPhoto } from "@/lib/storage";
 import { Logo } from "@/components/Logo";
 
@@ -12,6 +12,7 @@ import { Logo } from "@/components/Logo";
 // temps réel. Jeton à usage unique, 15 minutes.
 export function ScanPhoto() {
     const { token } = useParams();
+    const supabase = useMemo(() => createCapabilityClient("x-photo-token", token || ""), [token]);
     const [state, setState] = useState("loading"); // loading | ready | sent | invalid | expired | used | error
     const [dossier, setDossier] = useState(null);
     const [file, setFile] = useState(null);

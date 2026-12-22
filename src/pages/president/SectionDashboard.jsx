@@ -1,5 +1,6 @@
+import { useSectionRefresh } from "@/hooks/useSectionRefresh";
 import { useState, useEffect } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +13,6 @@ import {
     RefreshCw,
     Wallet,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 import {
     getFinanceCollectedAmount,
     getRemainingDue,
@@ -21,6 +21,7 @@ import {
 
 export function SectionDashboard() {
     const context = useOutletContext();
+    const supabase = context.supabase;
     const president = context?.president;
     
     const [loading, setLoading] = useState(true);
@@ -41,10 +42,10 @@ export function SectionDashboard() {
         }
     }, [president]);
 
-    const loadSectionData = async () => {
+    const loadSectionData = async (silent = false) => {
         if (!president?.id) return;
         
-        setLoading(true);
+        if (silent !== true) setLoading(true);
         try {
             const { data: inscriptions, error } = await supabase
                 .from('inscriptions')
@@ -87,6 +88,8 @@ export function SectionDashboard() {
             setLoading(false);
         }
     };
+
+    useSectionRefresh(president?.id, loadSectionData);
 
     const formatMontant = (montant) => {
         return new Intl.NumberFormat('fr-FR').format(montant || 0) + ' FCFA';
@@ -211,7 +214,7 @@ export function SectionDashboard() {
                                         {formatMontant(stats.totalCollected)}
                                     </p>
                                     <p className="text-xs text-text-secondary">
-                                        dont {formatMontant(stats.totalValidated)} validés
+                                        {formatMontant(stats.totalValidated)} reçus · {formatMontant(Math.max(0, stats.totalCollected - stats.totalValidated))} dehors
                                     </p>
                                 </div>
                             </div>
@@ -232,13 +235,14 @@ export function SectionDashboard() {
                         </Card>
                     </div>
 
-                    {/* Inscriptions Récentes - SANS bouton Voir toutes */}
+                    {/* Inscriptions récentes */}
                     <Card>
                         <CardHeader className="pb-3">
                             <CardTitle className="text-base sm:text-lg flex items-center gap-2">
                                 <Users className="h-5 w-5" />
-                                Inscriptions Récentes
+                                Inscriptions récentes
                             </CardTitle>
+                            <Link className="text-sm font-medium underline" to="../inscriptions">Gérer les inscriptions</Link>
                         </CardHeader>
                         <CardContent>
                             {recentRegistrations.length === 0 ? (

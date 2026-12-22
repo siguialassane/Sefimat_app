@@ -185,6 +185,7 @@ export function ManagerDashboard() {
                             {stats.viaGuichet.count} <span className="text-sm font-normal text-text-secondary">inscrits</span>
                         </p>
                         <p className="text-xs text-text-secondary mt-1">{formatMontant(stats.viaGuichet.montant)} encaissés</p>
+                        <Button variant="outline" size="sm" className="mt-3" onClick={() => navigate("/manager/inscrits/guichet")}>Voir les inscrits</Button>
                     </div>
                 </Card>
             </div>
@@ -250,6 +251,7 @@ export function ManagerDashboard() {
                                         <th className="p-4 font-semibold text-text-main dark:text-white text-center">Déclaré</th>
                                         <th className="p-4 font-semibold text-text-main dark:text-white text-center">Validés</th>
                                         <th className="p-4 font-semibold text-text-main dark:text-white text-center">En attente</th>
+                                        <th className="p-4 font-semibold text-text-main dark:text-white text-center">Détail</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-border-light dark:divide-border-dark">
@@ -271,6 +273,7 @@ export function ManagerDashboard() {
                                                     <span className="text-text-secondary">—</span>
                                                 )}
                                             </td>
+                                            <td className="p-4 text-center"><Button variant="outline" size="sm" aria-label={`Voir les inscrits de ${row.chef.nom_complet}`} onClick={() => navigate(`/manager/inscrits/president/${row.chef.id}`)}>Détail</Button></td>
                                         </tr>
                                     ))}
                                 </tbody>

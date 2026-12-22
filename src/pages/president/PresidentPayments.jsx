@@ -1,5 +1,6 @@
+import { useSectionRefresh } from "@/hooks/useSectionRefresh";
 import { useState, useEffect } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,6 @@ import {
     RefreshCw,
     Eye,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 import { notify } from "@/components/ui/toast";
 import {
     canAddPayment,
@@ -36,7 +36,7 @@ import {
 } from "@/lib/finance";
 
 export function PresidentPayments() {
-    const { president } = useOutletContext();
+    const { president, supabase } = useOutletContext();
     const [loading, setLoading] = useState(true);
     const [inscriptions, setInscriptions] = useState([]);
     const [searchTerm, setSearchTerm] = useState("");
@@ -56,8 +56,8 @@ export function PresidentPayments() {
         partiallyPaid: 0,
     });
 
-    const loadInscriptions = async () => {
-        setLoading(true);
+    const loadInscriptions = async (silent = false) => {
+        if (silent !== true) setLoading(true);
         try {
             const { data, error } = await supabase
                 .from("inscriptions")
@@ -75,6 +75,9 @@ export function PresidentPayments() {
             });
 
             setInscriptions(visibleInscriptions);
+            setSelectedInscription(current => current
+                ? allInscriptions.find(item => item.id === current.id) || null
+                : null);
 
             const totalCollected = allInscriptions.reduce((acc, inscription) => acc + (inscription.montant_total_paye || 0), 0);
             const totalValidated = allInscriptions.reduce((acc, inscription) => acc + getFinanceCollectedAmount(inscription), 0);
@@ -97,6 +100,8 @@ export function PresidentPayments() {
             setLoading(false);
         }
     };
+
+    useSectionRefresh(president?.id, loadInscriptions);
 
     useEffect(() => {
         if (president?.id) {
@@ -169,29 +174,6 @@ export function PresidentPayments() {
             }
 
             console.log("PresidentPayments: Paiement ajouté avec succès:", data);
-
-            const requis = selectedInscription.montant_requis || REQUIRED_PAYMENT_AMOUNT;
-            let statutPaiement = "non_payé";
-            if (data.new_total >= requis) statutPaiement = "soldé";
-            else if (data.new_total > 0) statutPaiement = "partiel";
-
-            // IMPORTANT: l'ajout d'argent ne touche JAMAIS au workflow (pas de régression).
-            const syncStatus = {
-                statut_paiement: statutPaiement,
-            };
-            // Si la finance avait abandonné un reliquat, le réduire du montant ajouté
-            if ((selectedInscription.montant_non_du || 0) > 0) {
-                syncStatus.montant_non_du = Math.max(0, requis - data.new_total);
-            }
-
-            const { error: inscriptionUpdateError } = await supabase
-                .from("inscriptions")
-                .update(syncStatus)
-                .eq("id", selectedInscription.id);
-
-            if (inscriptionUpdateError) {
-                throw inscriptionUpdateError;
-            }
 
             // Refresh data
             setModalOpen(false);
@@ -275,7 +257,7 @@ export function PresidentPayments() {
                                         {formatMontant(stats.totalCollected)}
                                     </p>
                                     <p className="text-xs text-text-secondary">
-                                        dont {formatMontant(stats.totalValidated)} validés
+                                        {formatMontant(stats.totalValidated)} reçus · {formatMontant(Math.max(0, stats.totalCollected - stats.totalValidated))} dehors
                                     </p>
                                 </div>
                             </div>
@@ -394,6 +376,10 @@ export function PresidentPayments() {
                                                     <Check className="h-3 w-3" />
                                                     Validé par la finance
                                                 </span>
+                                            )}
+                                            {inscription.created_by === "president" && (
+                                                <Link className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
+                                                    to={`../inscriptions/${inscription.id}/modifier`}>Modifier la fiche</Link>
                                             )}
                                             {canAddPayment(inscription) ? (
                                                     <Button

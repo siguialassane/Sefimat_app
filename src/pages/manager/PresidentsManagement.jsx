@@ -22,12 +22,8 @@ import { supabase } from "@/lib/supabase";
 import { notify } from "@/components/ui/toast";
 
 function generateLienUnique(existing) {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     for (let attempt = 0; attempt < 20; attempt++) {
-        let code = "";
-        for (let i = 0; i < 8; i++) {
-            code += chars.charAt(Math.floor(Math.random() * chars.length));
-        }
+        const code = crypto.randomUUID().replaceAll("-", "").toUpperCase();
         if (!existing.includes(code)) return code;
     }
     return null;

@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { useData } from "@/contexts";
 import { notify } from "@/components/ui/toast";
+import { supabase } from "@/lib/supabase";
+import { loadFinanceRegister, createFinanceWorkbook } from "@/lib/financeRegister";
 import {
     getFinanceCollectedAmount,
     getFinanceStatusKey,
@@ -26,6 +28,7 @@ import {
 export function PaymentSummary() {
     const { inscriptions, chefsQuartier, loading, refresh } = useData();
 
+    const [exportingRegister, setExportingRegister] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
     const [filters, setFilters] = useState({
         statut_paiement: "",
@@ -57,6 +60,23 @@ export function PaymentSummary() {
             return matchesSearch && matchesStatut && matchesChef;
         });
     }, [inscriptions, searchTerm, filters]);
+
+    const exportRegister = async () => {
+        setExportingRegister(true);
+        try {
+            const rows = await loadFinanceRegister(supabase);
+            const buffer = await createFinanceWorkbook(rows);
+            const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `registre_seminaristes_${new Date().toISOString().slice(0, 10)}.xlsx`;
+            document.body.appendChild(link); link.click(); link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+            notify.success(`${rows.length} inscription(s) exportée(s) avec les données à jour.`, { title: "Registre téléchargé" });
+        } catch (error) {
+            notify.error(error.message || "Veuillez réessayer.", { title: "Téléchargement impossible" });
+        } finally { setExportingRegister(false); }
+    };
 
     const exportToCSV = () => {
         const headers = [
@@ -129,7 +149,11 @@ export function PaymentSummary() {
                         <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
                         Actualiser
                     </Button>
-                    <Button className="gap-2" onClick={exportToCSV}>
+                    <Button className="gap-2" onClick={exportRegister} disabled={exportingRegister}>
+                        <Download className="h-4 w-4" />
+                        {exportingRegister ? "Préparation…" : "Télécharger le registre Excel complet"}
+                    </Button>
+                    <Button variant="outline" className="gap-2" onClick={exportToCSV}>
                         <Download className="h-4 w-4" />
                         Exporter CSV
                     </Button>

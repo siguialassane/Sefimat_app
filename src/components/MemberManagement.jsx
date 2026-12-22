@@ -1,24 +1,30 @@
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Copy, Download, RefreshCw, Trash2 } from "lucide-react";
 import { supabase as memberClient } from "@/lib/supabase";
 import { MemberBadge } from "@/components/MemberBadge";
 import { A6_HEIGHT, A6_WIDTH, BADGES_PER_BATCH, badgeSlot, groupBadgeMembers, memberGroupName } from "@/lib/memberBadgeBatches";
 import { COMMISSIONS } from "@/lib/commissions";
+import { fetchAllMembers, makeMembersPdf, findPossibleDuplicates } from "@/lib/membersPdf";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { notify } from "@/components/ui/toast";
+import { useAuth } from "@/contexts";
 
 export function MemberManagement() {
+    const { userRole } = useAuth();
+    const canDelete = userRole === "manager" || userRole === "secretaire";
     const [members, setMembers] = useState([]);
     const [selected, setSelected] = useState(null);
     const [search, setSearch] = useState("");
     const [busy, setBusy] = useState(false);
+    const [exporting, setExporting] = useState(false);
     const badgeRef = useRef(null);
     const batchBadgeRef = useRef(null);
     const batchRunning = useRef(false);
     const [batchMember, setBatchMember] = useState(null);
+    const [batchTarget, setBatchTarget] = useState(null);
     const [batchProgress, setBatchProgress] = useState(null);
     const [completedLots, setCompletedLots] = useState({});
     const siteOrigin = import.meta.env.VITE_PUBLIC_SITE_URL ||
@@ -27,9 +33,10 @@ export function MemberManagement() {
     const registrationLink = `${siteOrigin.replace(/\/$/, "")}/inscription-membre`;
 
     const load = async () => {
-        const { data, error } = await memberClient.from("membres_organisation").select("*").order("created_at", { ascending: false });
-        if (error) { notify.error(error.message, { title: "Chargement impossible" }); return; }
-        const rows = data || [];
+        let rows;
+        try { rows = await fetchAllMembers(memberClient, "*"); }
+        catch (error) { notify.error(error.message, { title: "Chargement impossible" }); return; }
+        rows.sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
         const paths = rows.map((item) => {
             try { return decodeURIComponent(new URL(item.photo_url).pathname.split("/").pop()); }
             catch { return ""; }
@@ -80,6 +87,16 @@ export function MemberManagement() {
         } catch (error) { notify.error(error.message || "Impossible de générer le badge."); }
         finally { setBusy(false); }
     };
+    const downloadMembers = async () => {
+        setExporting(true);
+        try {
+            const rows = await fetchAllMembers(memberClient);
+            const pdf = await makeMembersPdf(rows);
+            pdf.save(`membres-et-recapitulatif-${new Date().toISOString().slice(0, 10)}.pdf`);
+            notify.success(`${rows.length} membre(s) inclus dans la liste complète.`, { title: "PDF téléchargé" });
+        } catch (error) { notify.error(error.message || "Veuillez réessayer.", { title: "Téléchargement impossible" }); }
+        finally { setExporting(false); }
+    };
     const downloadBatch = async (group, lot) => {
         if (busy || batchRunning.current) return;
         const rows = group.rows.slice(lot * BADGES_PER_BATCH, (lot + 1) * BADGES_PER_BATCH);
@@ -87,8 +104,22 @@ export function MemberManagement() {
         batchRunning.current = true;
         setBusy(true);
         setBatchProgress({ name: group.name, lot, done: 0, total: rows.length });
+        let frame;
         try {
             const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
+            // Isoler le badge évite de recopier et charger toute la page à chaque capture.
+            frame = document.createElement("iframe");
+            frame.title = "Préparation des badges";
+            frame.tabIndex = -1;
+            frame.setAttribute("aria-hidden", "true");
+            Object.assign(frame.style, { position: "fixed", left: "-10000px", top: "0", width: "350px", height: "493px", border: "0" });
+            document.body.appendChild(frame);
+            const frameDocument = frame.contentDocument;
+            if (!frameDocument?.body) throw new Error("Préparation du document impossible.");
+            frameDocument.body.style.margin = "0";
+            const target = frameDocument.createElement("div");
+            frameDocument.body.appendChild(target);
+            flushSync(() => setBatchTarget(target));
             const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
             const width = pdf.internal.pageSize.getWidth();
             const height = pdf.internal.pageSize.getHeight();
@@ -137,7 +168,8 @@ export function MemberManagement() {
             notify.error(error.message || "Impossible de générer ce lot. Réessayez.");
         } finally {
             batchRunning.current = false;
-            setBatchMember(null);
+            flushSync(() => { setBatchMember(null); setBatchTarget(null); });
+            frame?.remove();
             setBatchProgress(null);
             setBusy(false);
         }
@@ -146,6 +178,7 @@ export function MemberManagement() {
         try { await navigator.clipboard.writeText(registrationLink); notify.success("Lien copié."); }
         catch { notify.error("Impossible de copier le lien. Sélectionnez-le pour le copier."); }
     };
+    const duplicates = findPossibleDuplicates(members);
     const filtered = members.filter((member) => `${member.nom} ${member.prenom} ${member.commission}`.toLowerCase().includes(search.toLowerCase()));
 
     const allGroups = groupBadgeMembers(members);
@@ -166,7 +199,7 @@ export function MemberManagement() {
 
     return (
         <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
-            <div><h2 className="text-2xl font-bold text-text-main dark:text-white">Badges des membres</h2><p className="text-sm text-text-secondary mt-1">Partagez le lien d'inscription, puis préparez les badges des commissions.</p></div>
+            <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-2xl font-bold text-text-main dark:text-white">Badges des membres</h2><p className="text-sm text-text-secondary mt-1">Partagez le lien d'inscription, puis préparez les badges des commissions.</p></div><Button onClick={downloadMembers} disabled={exporting} className="gap-2"><Download className="h-4 w-4" />{exporting ? "Préparation du PDF…" : "Télécharger la liste complète (PDF)"}</Button></div>
             <Card className="p-4 flex flex-col sm:flex-row gap-3 items-start sm:items-center"><Input readOnly value={registrationLink} aria-label="Lien d'inscription des membres" /><Button variant="outline" onClick={copyLink} className="gap-2 shrink-0"><Copy className="h-4 w-4" /> Copier le lien</Button></Card>
             <Card className="p-5">
                 <details className="group">
@@ -191,9 +224,10 @@ export function MemberManagement() {
                     </div>
                 </details>
             </Card>
-            {batchMember && <div aria-hidden="true" style={{ position: "fixed", left: -10000, top: 0 }}>
-                <MemberBadge member={batchMember} badgeRef={batchBadgeRef} />
-            </div>}
+            {batchTarget && batchMember && createPortal(
+                <MemberBadge member={batchMember} badgeRef={batchBadgeRef} />,
+                batchTarget
+            )}
             {
                 <div className="grid lg:grid-cols-2 gap-6">
                     <Card className="overflow-hidden">
@@ -234,9 +268,9 @@ export function MemberManagement() {
                                     {group.rows.filter(({ id }) => visibleIds.has(id)).map((member) => <div key={member.id} className="p-4 flex items-center gap-3 border-t border-border-light dark:border-border-dark">
                                         <button type="button" onClick={() => setSelected(member)} disabled={busy} className="flex items-center gap-3 text-left flex-1 min-w-0">
                                             {member.photo_url ? <img src={member.photo_url} alt="" loading="lazy" className="h-11 w-11 rounded-full object-cover bg-gray-100" /> : <span className="h-11 w-11 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center shrink-0">{member.nom?.charAt(0)}</span>}
-                                            <span className="min-w-0"><span className="block font-semibold truncate">{member.nom} {member.prenom}</span><span className="block text-xs text-text-secondary truncate">{memberGroupName(member)}</span></span>
+                                            <span className="min-w-0"><span className="block font-semibold truncate">{member.nom} {member.prenom}</span><span className="block text-xs text-text-secondary truncate">{memberGroupName(member)}</span>{duplicates.has(member.id) && <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Doublon possible</span>}</span>
                                         </button>
-                                        <Button variant="outline" size="sm" onClick={() => remove(member)} disabled={busy} aria-label={`Supprimer ${member.nom} ${member.prenom}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>
+                                        {canDelete && <Button variant="outline" size="sm" onClick={() => remove(member)} disabled={busy} aria-label={`Supprimer ${member.nom} ${member.prenom}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>}
                                     </div>)}
                                 </section>;
                             })}

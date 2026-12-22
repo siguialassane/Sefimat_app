@@ -12,6 +12,21 @@ import { isInSecretariatScope } from '../lib/secretariat';
 import { isExcluScientifique } from '../lib/scientifique';
 import { DataContext } from './data-context';
 
+async function fetchAllInscriptions() {
+  const rows = [];
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase.from('inscriptions')
+      .select('*, chef_quartier:chefs_quartier(*)')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (error) return { data: null, error };
+    rows.push(...data);
+    if (data.length < pageSize) return { data: rows, error: null };
+  }
+}
+
 function buildStats(inscriptions, paiements) {
   const safeInscriptions = Array.isArray(inscriptions) ? inscriptions : [];
   const safePaiements = Array.isArray(paiements) ? paiements : [];
@@ -85,9 +100,13 @@ export function DataProvider({ children }) {
   const mountedRef = useRef(true);
   const pollingRef = useRef(null);
   const isLoadingRef = useRef(false);
+  const reloadQueuedRef = useRef(false);
 
-  const loadAll = useCallback(async (silent = false) => {
-    if (isLoadingRef.current) return;
+  const loadAll = useCallback(async function load(silent = false) {
+    if (isLoadingRef.current) {
+      reloadQueuedRef.current = true;
+      return;
+    }
     isLoadingRef.current = true;
 
     if (!silent) setLoading(true);
@@ -104,10 +123,7 @@ export function DataProvider({ children }) {
         configCapaciteRes,
         configSeuilsRes,
       ] = await Promise.all([
-        supabase
-          .from('inscriptions')
-          .select('*, chef_quartier:chefs_quartier(*)')
-          .order('created_at', { ascending: false }),
+        fetchAllInscriptions(),
         supabase
           .from('paiements')
           .select('*, inscription:inscriptions(*)')
@@ -124,7 +140,8 @@ export function DataProvider({ children }) {
 
       if (!mountedRef.current) return;
 
-      const nextInscriptions = inscriptionsRes.error ? [] : (inscriptionsRes.data || []);
+      if (inscriptionsRes.error) throw inscriptionsRes.error;
+      const nextInscriptions = inscriptionsRes.data || [];
       const nextPaiements = paiementsRes.error ? [] : (paiementsRes.data || []);
       const nextDortoirs = dortoirsRes.error ? [] : (dortoirsRes.data || []);
       const nextClasses = classesRes.error ? [] : (classesRes.data || []);
@@ -152,6 +169,10 @@ export function DataProvider({ children }) {
     } finally {
       if (mountedRef.current) setLoading(false);
       isLoadingRef.current = false;
+      if (mountedRef.current && reloadQueuedRef.current) {
+        reloadQueuedRef.current = false;
+        await load(true);
+      }
     }
   }, []);
 
@@ -348,6 +369,7 @@ export function DataProvider({ children }) {
           loadAll(true);
         }
       )
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "inscriptions" }, () => loadAll(true))
       .subscribe();
     return () => {
       supabase.removeChannel(channel);

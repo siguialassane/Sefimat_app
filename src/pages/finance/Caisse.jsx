@@ -99,12 +99,17 @@ export default function Caisse() {
                 recu_par: user?.id || null,
                 motif_refus: null,
             };
-            const { error } = await supabase
+            const { data: received, error } = await supabase
                 .from("paiements")
                 .update(payload)
                 .eq("id", versement.id)
-                .or("statut.eq.attente,statut.is.null");
+                .or("statut.eq.attente,statut.is.null")
+                .select("id").maybeSingle();
             if (error) throw error;
+            if (!received) {
+                await refresh();
+                throw new Error("Ce versement n’est plus en attente. La caisse a été actualisée.");
+            }
             updatePaiementLocal(versement.id, payload);
             // Scénario 1 : si cette réception solde le dossier, il part
             // automatiquement au secrétariat (plus besoin de le valider).
