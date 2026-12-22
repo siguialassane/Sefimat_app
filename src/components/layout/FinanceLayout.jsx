@@ -55,6 +55,7 @@ const menuItems = [
         label: "Préinscriptions",
         path: "/finance/preinscription",
     },
+    { icon: UserPlus, label: "Mon mot de passe", path: "/compte/mot-de-passe" },
 ];
 
 // Toast temps réel : prévient la finance dès qu'un versement arrive en caisse.

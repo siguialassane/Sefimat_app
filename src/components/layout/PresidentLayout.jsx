@@ -1,10 +1,10 @@
 import { Outlet, NavLink, useParams } from "react-router-dom";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { UserPlus, CreditCard, LogOut, Menu, X, LayoutDashboard } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { cn } from "@/lib/utils";
-import { supabase } from "@/lib/supabase";
+import { createCapabilityClient } from "@/lib/supabase";
 
 export function PresidentLayout() {
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -12,6 +12,7 @@ export function PresidentLayout() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const { lienUnique } = useParams();
+    const supabase = useMemo(() => createCapabilityClient("x-section-token", (lienUnique || "").toUpperCase()), [lienUnique]);
 
     useEffect(() => {
         loadPresident();
@@ -235,7 +236,7 @@ export function PresidentLayout() {
 
                 {/* Page Content */}
                 <div className="flex-1 overflow-y-auto">
-                    <Outlet context={{ president }} />
+                    <Outlet context={{ president, supabase }} />
                 </div>
             </main>
         </div>

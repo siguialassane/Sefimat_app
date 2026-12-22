@@ -1,3 +1,7 @@
+import { useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { useAuth, useData } from "@/contexts";
+import { notify } from "@/components/ui/toast";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +40,11 @@ export function PaymentModal({
     showAbandon = false,
     showUnreject = false,
 }) {
+    const { userRole } = useAuth();
+    const { refresh } = useData();
+    const [showWithdrawal, setShowWithdrawal] = useState(false);
+    const [reason, setReason] = useState("");
+    const [submittingWithdrawal, setSubmittingWithdrawal] = useState(false);
     if (!inscription) return null;
 
     const formatMontant = (montant) => {
@@ -58,6 +67,8 @@ export function PaymentModal({
     const nonDu = getAbandonedAmount(inscription);
     const dedans = getFinanceCollectedAmount(inscription);
     const dehors = getPendingAmount(inscription);
+    const canWithdraw = userRole === "financier" && inscription.created_by === "president" &&
+        inscription.chef_quartier_id && dedans === 0 && dehors > 0;
     const canValidate =
         showActions &&
         !isFinanceApproved(inscription) &&
@@ -65,15 +76,37 @@ export function PaymentModal({
         (inscription.montant_total_paye || 0) > 0;
     const dossierVersements = paiements.filter((p) => p.inscription_id === inscription.id);
 
+    async function withdraw(event) {
+        event.preventDefault();
+        if (!canWithdraw || !reason.trim() || submittingWithdrawal) return;
+        setSubmittingWithdrawal(true);
+        try {
+            const { error } = await supabase.rpc("annuler_inscription_section", {
+                p_id: inscription.id, p_motif: reason.trim(), p_montant: dehors,
+            });
+            if (error) throw error;
+            onClose();
+            await refresh();
+            notify.success("Inscription archivée et versements retirés de la caisse en attente.");
+        } catch (error) {
+            notify.error(error.message || "Veuillez réessayer.", { title: "Annulation impossible" });
+            await refresh();
+        } finally {
+            setSubmittingWithdrawal(false);
+        }
+    }
+
     return (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-            <Card className="w-full max-w-lg p-6 animate-fade-in">
+            <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 animate-fade-in">
                 <div className="flex justify-between items-start mb-6">
                     <h3 className="text-lg font-bold text-text-main dark:text-white">
                         Détails de l'inscription
                     </h3>
                     <button
                         onClick={onClose}
+                        disabled={submittingWithdrawal}
+                        aria-label="Fermer les détails"
                         className="text-text-secondary hover:text-text-main"
                     >
                         <X className="h-5 w-5" />
@@ -247,7 +280,22 @@ export function PaymentModal({
                     </div>
                 </div>
 
-                <div className="flex gap-3 mt-6 flex-wrap">
+                {canWithdraw && showWithdrawal && (
+                    <form onSubmit={withdraw} className="mt-6 space-y-3 rounded-lg border border-red-300 p-4">
+                        <p className="text-sm">Confirmez que le président a rendu les {formatMontant(dehors)} au participant. L’inscription et les versements seront archivés.</p>
+                        <label htmlFor="withdrawal-reason" className="block text-sm font-medium">Motif du retrait (obligatoire)</label>
+                        <textarea id="withdrawal-reason" className="w-full rounded-md border bg-transparent p-2"
+                            value={reason} onChange={event => setReason(event.target.value)} required maxLength={1000}
+                            disabled={submittingWithdrawal} />
+                        <div className="flex flex-wrap gap-2">
+                            <Button type="button" variant="outline" onClick={() => setShowWithdrawal(false)} disabled={submittingWithdrawal}>Retour</Button>
+                            <Button type="submit" variant="destructive" disabled={!reason.trim() || submittingWithdrawal}>
+                                {submittingWithdrawal ? "Annulation…" : "Confirmer l’annulation"}
+                            </Button>
+                        </div>
+                    </form>
+                )}
+                {!showWithdrawal && <div className="flex gap-3 mt-6 flex-wrap">
                     <Button variant="outline" className="flex-1" onClick={onClose}>
                         Fermer
                     </Button>
@@ -307,7 +355,12 @@ export function PaymentModal({
                             Rouvrir
                         </Button>
                     )}
-                </div>
+                    {canWithdraw && (
+                        <Button variant="outline" className="text-red-600" onClick={() => setShowWithdrawal(true)} disabled={actionLoading}>
+                            Annuler l’inscription
+                        </Button>
+                    )}
+                </div>}
             </Card>
         </div>
     );

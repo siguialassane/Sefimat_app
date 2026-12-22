@@ -12,7 +12,7 @@ import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { useAuth } from "@/contexts";
 
 const loginSchema = z.object({
-    email: z.string().min(1, "Entrez votre email ou identifiant"),
+    email: z.string().min(1, "Entrez votre numéro de téléphone"),
     password: z.string().min(6, "Le mot de passe doit contenir au moins 6 caractères"),
 });
 
@@ -27,6 +27,7 @@ const getRedirectPath = (role) => {
             return "/scientifique/dashboard";
         case "president":
             return "/admin/President";
+        case "manager_section":
         case "manager":
             return "/manager/dashboard";
         default:
@@ -40,7 +41,6 @@ export function Login() {
     const [showPassword, setShowPassword] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [rememberMe, setRememberMe] = useState(false);
 
     const {
         register,
@@ -64,10 +64,7 @@ export function Login() {
         setError(null);
 
         try {
-            const result = await signIn(data.email, data.password, {
-                remember: rememberMe,
-                // Si rememberMe=false, on persiste en session (ou selon VITE_AUTH_STORAGE)
-            });
+            const result = await signIn(data.email, data.password);
 
             if (result.error) {
                 console.log("Login: Erreur:", result.error.message);
@@ -108,7 +105,7 @@ export function Login() {
                 <div className="w-full max-w-md bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark rounded-2xl shadow-xl p-6">
                     <h1 className="text-xl font-bold text-text-main dark:text-white">Déjà connecté</h1>
                     <p className="mt-2 text-sm text-text-secondary dark:text-gray-400">
-                        Vous êtes connecté en tant que <span className="font-semibold">{user.email}</span> ({user.role}).
+                        Vous êtes connecté en tant que <span className="font-semibold">{user.telephone}</span> ({user.role}).
                     </p>
                     <div className="mt-6 flex gap-3">
                         <Button className="flex-1" onClick={() => navigate(getRedirectPath(user.role), { replace: true })}>
@@ -192,13 +189,13 @@ export function Login() {
                         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
                             {/* Email Field */}
                             <div className="flex flex-col gap-2">
-                                <Label htmlFor="email">Email ou identifiant</Label>
+                                <Label htmlFor="email">Numéro de téléphone</Label>
                                 <div className="relative">
                                     <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-text-secondary" />
                                     <Input
                                         id="email"
                                         type="text"
-                                        placeholder="admin@sefimap.ci ou identifiant"
+                                        placeholder="Ex. 05 03 00 28 17"
                                         className={`pl-11 ${errors.email ? "border-red-500" : ""}`}
                                         {...register("email")}
                                     />
@@ -234,26 +231,8 @@ export function Login() {
                                     <p className="text-red-500 text-xs">{errors.password.message}</p>
                                 )}
                                 <div className="flex justify-end">
-                                    <a
-                                        href="#"
-                                        className="text-sm font-medium text-primary hover:underline"
-                                    >
-                                        Mot de passe oublié ?
-                                    </a>
+                                    <span className="text-sm text-text-secondary">Mot de passe oublié ? Contactez votre administrateur.</span>
                                 </div>
-                            </div>
-
-                            {/* Remember me */}
-                            <div className="flex items-center justify-between gap-3">
-                                <label className="flex items-center gap-2 text-sm text-text-secondary dark:text-gray-400 select-none">
-                                    <input
-                                        type="checkbox"
-                                        checked={rememberMe}
-                                        onChange={(e) => setRememberMe(e.target.checked)}
-                                        className="h-4 w-4 accent-primary"
-                                    />
-                                    Se souvenir de moi (sur cet appareil)
-                                </label>
                             </div>
 
                             {/* Submit Button */}
@@ -280,7 +259,7 @@ export function Login() {
                             <p className="text-sm text-text-secondary">
                                 Besoin d'assistance ?{" "}
                                 <a
-                                    href="#"
+                                    href="/login"
                                     className="text-text-main dark:text-white font-semibold hover:underline"
                                 >
                                     Contactez le support

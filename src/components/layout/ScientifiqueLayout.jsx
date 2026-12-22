@@ -10,6 +10,7 @@ import {
     Menu,
     X,
     FileText,
+    IdCard,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -47,6 +48,9 @@ const menuItems = [
         label: "Configuration",
         path: "/scientifique/config",
     },
+    { icon: Users, label: "Dossiers des sections", path: "/scientifique/dossiers-sections" },
+    { icon: IdCard, label: "Gestion des badges", path: "/scientifique/badges" },
+    { icon: Users, label: "Mon mot de passe", path: "/compte/mot-de-passe" },
 ];
 
 export function ScientifiqueLayout() {

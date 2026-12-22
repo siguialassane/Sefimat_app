@@ -53,7 +53,7 @@ if (existsSync(migQR)) {
 
 const appRoutes = readFileSync("./src/App.jsx", "utf8");
 const scanIdx = appRoutes.indexOf('path="/scan/:token"');
-check("route publique /scan/:token", scanIdx > 0 && !appRoutes.slice(0, scanIdx).split("\n").slice(-3).join("").includes("allowedRoles"));
+check("route publique /scan/:token", scanIdx > 0 && /<Route\s+path="\/scan\/:token"\s+element=\{<ScanPhoto\s*\/>\}/.test(appRoutes));
 
 const scan = readFileSync("./src/pages/ScanPhoto.jsx", "utf8");
 check("scan: capture native téléphone", scan.includes('capture="environment"'));

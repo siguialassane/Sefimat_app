@@ -19,6 +19,7 @@ import {
 import { useData } from "@/contexts";
 import { notify } from "@/components/ui/toast";
 import { MemberManagement } from "@/components/MemberManagement";
+import { OtherBadgeManagement } from "@/components/OtherBadgeManagement";
 
 // Mapping niveau formation
 const niveauFormationMap = {
@@ -766,8 +767,9 @@ export function BadgeManagement() {
             <div className="px-4 md:px-8 pt-5 flex gap-2 border-b border-border-light dark:border-border-dark" role="tablist" aria-label="Type de badge">
                 <button type="button" role="tab" aria-selected={tab === "participants"} onClick={() => setTab("participants")} className={`px-4 py-3 text-sm font-semibold border-b-2 ${tab === "participants" ? "border-primary text-primary" : "border-transparent text-text-secondary"}`}>Séminaristes</button>
                 <button type="button" role="tab" aria-selected={tab === "membres"} onClick={() => setTab("membres")} className={`px-4 py-3 text-sm font-semibold border-b-2 ${tab === "membres" ? "border-primary text-primary" : "border-transparent text-text-secondary"}`}>Membres</button>
+                <button type="button" role="tab" aria-selected={tab === "autres"} onClick={() => setTab("autres")} className={`px-4 py-3 text-sm font-semibold border-b-2 ${tab === "autres" ? "border-primary text-primary" : "border-transparent text-text-secondary"}`}>Autres</button>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto">{tab === "participants" ? <ParticipantBadgeManagement /> : <MemberManagement />}</div>
+            <div className="flex-1 min-h-0 overflow-y-auto">{tab === "participants" ? <ParticipantBadgeManagement /> : tab === "membres" ? <MemberManagement /> : <OtherBadgeManagement />}</div>
         </div>
     );
 }

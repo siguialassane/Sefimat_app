@@ -59,10 +59,18 @@ export function Corbeille() {
 
     const handleRestore = async (archive) => {
         const snap = archive.snapshot || {};
-        if (!confirm(`Restaurer le dossier de ${snap.nom || ""} ${snap.prenom || ""} ?`)) return;
+        const confirmation = archive.annulation_finance
+            ? `Restaurer le dossier de ${snap.nom || ""} ${snap.prenom || ""} et remettre ses versements en attente ? Confirmez que le président détient toujours cet argent et qu’il ne l’a pas rendu au participant.`
+            : `Restaurer le dossier de ${snap.nom || ""} ${snap.prenom || ""} ?`;
+        if (!confirm(confirmation)) return;
         setActionLoading(true);
         try {
-            const { data, error } = await supabase.rpc("restore_inscription", {
+            const { data, error } = archive.annulation_finance
+                ? await supabase.rpc("restaurer_annulation_finance", {
+                    p_archive_id: archive.id,
+                    p_argent_toujours_dehors: true,
+                })
+                : await supabase.rpc("restore_inscription", {
                 p_archive_id: archive.id,
                 p_acteur: user?.id || null,
             });
@@ -172,6 +180,7 @@ export function Corbeille() {
                                                         <p className="text-xs font-mono text-primary">
                                                             {snap.reference_id || "—"}
                                                         </p>
+                                                        {archive.motif && <p className="mt-1 text-xs text-text-secondary break-words">{archive.motif}</p>}
                                                     </td>
                                                     <td className="p-4 text-center">
                                                         <Badge variant="warning">{versements.length}</Badge>
@@ -186,6 +195,9 @@ export function Corbeille() {
                                                         {archive.deleted_by ? getUserLabel(archive.deleted_by) : "—"}
                                                     </td>
                                                     <td className="p-4 text-right">
+                                                        {archive.annulation_finance && (
+                                                            <p className="mb-2 text-xs text-text-secondary">Retrait enregistré par la finance</p>
+                                                        )}
                                                         <Button
                                                             size="sm"
                                                             className="bg-emerald-600 hover:bg-emerald-700"

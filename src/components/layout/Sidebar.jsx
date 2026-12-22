@@ -27,6 +27,7 @@ const navItems = [
     { to: "/admin/certificats", icon: Award, label: "Certificats" },
     { to: "/admin/config-dortoirs", icon: Bed, label: "Configuration dortoirs" },
     { to: "/admin/exports", icon: Download, label: "Exports" },
+    { to: "/compte/mot-de-passe", icon: Settings, label: "Mon mot de passe" },
 ];
 
 export function Sidebar() {
