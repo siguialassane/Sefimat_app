@@ -104,10 +104,23 @@ export function ReportMonitor() {
     const [id,setId]=useState(""), [password,setPassword]=useState(""), [day,setDay]=useState(today);
     const [data,setData]=useState(null), [detail,setDetail]=useState(""), [error,setError]=useState(""), [notice,setNotice]=useState("");
     const seq=useRef(0);
+    const [accessKey] = useState(() => new URLSearchParams(location.hash.slice(1)).get("acces") || localStorage.getItem("sefimap-monitor-acces"));
+    useEffect(() => {
+        if (location.hash.startsWith("#acces=")) history.replaceState(null, "", location.pathname);
+    }, []);
     async function load(date) {
         const n=++seq.current;
-        try { const result=await call("rapport_suivi",{identifiant:id,secret:password,date_rapport:date}); if(seq.current===n){setData(result);setError("");} }
-        catch(e){if(seq.current===n)setError(e.message);}
+        try {
+            const args = { identifiant: id, secret: password, date_rapport: date };
+            const result = accessKey
+                ? await call("rapport_suivi_direct", { ...args, acces: accessKey })
+                : await call("rapport_suivi", args);
+            if (seq.current === n) {
+                if (accessKey) localStorage.setItem("sefimap-monitor-acces", accessKey);
+                setData(result); setError("");
+            }
+        }
+        catch(e){if(seq.current===n)setError(accessKey ? e.message : "Accès refusé. Sur un nouvel appareil, ouvrez d’abord votre lien privé de monitoring.");}
     }
     const selected=data?.cellules.find(c=>c.id===detail);
     return <Shell title="Monitoring des cellules">{error && <p role="alert">{error}</p>}
