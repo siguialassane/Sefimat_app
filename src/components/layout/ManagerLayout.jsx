@@ -13,6 +13,7 @@ import { useAuth } from "@/contexts";
 import { cn } from "@/lib/utils";
 
 const menuItems = [
+    { icon: LayoutDashboard, label: "Monitoring des cellules", path: "/monitoring" },
     { icon: Users, label: "Comptes du bureau", path: "/manager/comptes" },
     {
         icon: LayoutDashboard,
@@ -61,7 +62,7 @@ export function ManagerLayout() {
 
                 {/* Navigation */}
                 <nav className="flex-1 p-4 space-y-1">
-                    {menuItems.filter(item => userProfile?.role === "manager" || item.path !== "/manager/comptes").map((item) => (
+                    {menuItems.filter(item => userProfile?.role === "manager" || !["/manager/comptes","/monitoring"].includes(item.path)).map((item) => (
                         <NavLink
                             key={item.path}
                             to={item.path}
@@ -136,7 +137,7 @@ export function ManagerLayout() {
 
                         {/* Navigation */}
                         <nav className="flex-1 p-4 space-y-1">
-                            {menuItems.filter(item => userProfile?.role === "manager" || item.path !== "/manager/comptes").map((item) => (
+                            {menuItems.filter(item => userProfile?.role === "manager" || !["/manager/comptes","/monitoring"].includes(item.path)).map((item) => (
                                 <NavLink
                                     key={item.path}
                                     to={item.path}

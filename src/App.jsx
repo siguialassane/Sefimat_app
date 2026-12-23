@@ -5,6 +5,8 @@ import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { Toaster, notify } from "@/components/ui/toast";
 import { AdminLayout, FinanceLayout, PresidentLayout, ScientifiqueLayout, ManagerLayout } from "@/components/layout";
 
+const CellReport = lazy(() => import("@/pages/CellReporting").then(m => ({ default: m.CellReport })));
+const ReportMonitor = lazy(() => import("@/pages/CellReporting").then(m => ({ default: m.ReportMonitor })));
 const PublicRegistration = lazy(() => import("@/pages/PublicRegistration").then((module) => ({ default: module.PublicRegistration })));
 const MemberRegistration = lazy(() => import("@/pages/MemberRegistration").then((module) => ({ default: module.MemberRegistration })));
 const BureauRegistration = lazy(() => import("@/pages/BureauRegistration").then((module) => ({ default: module.BureauRegistration })));
@@ -82,6 +84,8 @@ function App() {
                 <Route path="/inscription" element={<PublicRegistration />} />
                 <Route path="/inscription-membre" element={<MemberRegistration />} />
                 <Route path="/inscription-invite" element={<MemberRegistration key="invite" guests />} />
+                <Route path="/rapport-cellule" element={<CellReport />} />
+                <Route path="/monitoring" element={<ProtectedRoute allowedRoles={["manager"]}><ReportMonitor /></ProtectedRoute>} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/inscription-bureau" element={<BureauRegistration />} />
                 <Route path="/compte/mot-de-passe" element={<ProtectedRoute allowedRoles={["manager", "manager_section", "secretaire", "financier", "scientifique", "president"]}><ChangePassword /></ProtectedRoute>} />
