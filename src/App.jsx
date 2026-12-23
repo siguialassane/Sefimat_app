@@ -81,6 +81,7 @@ function App() {
                 <Route path="/" element={<PublicRegistration />} />
                 <Route path="/inscription" element={<PublicRegistration />} />
                 <Route path="/inscription-membre" element={<MemberRegistration />} />
+                <Route path="/inscription-invite" element={<MemberRegistration key="invite" guests />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/inscription-bureau" element={<BureauRegistration />} />
                 <Route path="/compte/mot-de-passe" element={<ProtectedRoute allowedRoles={["manager", "manager_section", "secretaire", "financier", "scientifique", "president"]}><ChangePassword /></ProtectedRoute>} />

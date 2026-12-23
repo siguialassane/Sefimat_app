@@ -1,9 +1,9 @@
 import { COMMISSIONS } from "./commissions.js";
 
-export async function fetchAllMembers(client, columns = "id,nom,prenom,telephone,email,commission") {
+export async function fetchAllMembers(client, columns = "id,nom,prenom,telephone,email,commission", table = "membres_organisation") {
     const members = [];
     for (let offset = 0; ; offset += 1000) {
-        const { data, error } = await client.from("membres_organisation")
+        const { data, error } = await client.from(table)
             .select(columns)
             .order("id", { ascending: true }).range(offset, offset + 999);
         if (error) throw error;

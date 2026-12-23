@@ -6,10 +6,10 @@ export const A6_HEIGHT = 148;
 const collator = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
 export const memberGroupName = (member) => member.commission?.trim() || "Non renseignée";
 
-export function groupBadgeMembers(members) {
+export function groupBadgeMembers(members, groupName = memberGroupName) {
     const groups = new Map();
     for (const member of members) {
-        const name = memberGroupName(member);
+        const name = groupName(member);
         if (!groups.has(name)) groups.set(name, []);
         groups.get(name).push(member);
     }
