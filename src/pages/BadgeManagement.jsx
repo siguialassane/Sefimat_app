@@ -1,5 +1,5 @@
 import { useBadgeSheets } from "@/hooks/useBadgeSheets";
-import { BadgeLots, BadgeProgress } from "@/components/BadgeLots";
+import { BadgeProgress } from "@/components/BadgeLots";
 import { groupBadgeMembers } from "@/lib/memberBadgeBatches";
 import { useState, useRef, useMemo } from "react";
 import { Button } from "@/components/ui/button";
@@ -230,7 +230,7 @@ function ParticipantBadgeManagement() {
     const [generating, setGenerating] = useState(false);
     const [checkedIds, setCheckedIds] = useState(new Set());
     const badgeRef = useRef(null);
-    const { portal, progress, exportSheets, downloadBatch, completed } = useBadgeSheets(SeminaristBadge, setGenerating, 3);
+    const { portal, progress, exportSheets, downloadRoom, roomProgress } = useBadgeSheets(SeminaristBadge, setGenerating, 3);
 
     // Filtrer les participants validés depuis le DataContext
     const participants = useMemo(() => {
@@ -427,7 +427,7 @@ function ParticipantBadgeManagement() {
                         Gestion des Badges
                     </h1>
                     <p className="text-sm text-text-secondary dark:text-gray-400 mt-1">
-                        A4 · 4 badges A6 par feuille. Imprimez à 100 %. Les lots couvrent le dortoir entier.
+                        A4 · 4 badges A6 par feuille. Imprimez à 100 %. Un PDF par feuille. Autorisez les téléchargements multiples.
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
@@ -535,70 +535,83 @@ function ParticipantBadgeManagement() {
                             </div>
                         ) : (
                             <div className="divide-y divide-border-light dark:divide-border-dark">
-                                {visibleGroups.map(group => (
-                                    <section key={group.name}>
-                                        <BadgeLots group={group} busy={generating} completedLots={completed}
-                                            downloadBatch={(g, lot) => downloadBatch(g, lot, "seminaristes-")} />
-                                        {group.rows.filter(p => visibleIds.has(p.id)).map((participant) => (
-                                            <div
-                                                key={participant.id}
-                                                onClick={() => !generating && setSelectedId(participant.id)}
-                                                className={`p-4 cursor-pointer transition-all hover:bg-gray-50 dark:hover:bg-white/5 flex items-center gap-4 ${selectedParticipant?.id === participant.id
-                                                    ? "bg-primary/5 border-l-4 border-primary"
-                                                    : ""
-                                                    }`}
-                                            >
-                                                {/* Checkbox de sélection */}
-                                                <input
-                                                    type="checkbox"
-                                                    checked={checkedIds.has(participant.id)}
-                                                    disabled={generating}
-                                                    onChange={() => toggleCheck(participant.id)}
-                                                    onClick={(e) => e.stopPropagation()}
-                                                    className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary cursor-pointer flex-shrink-0 accent-[var(--color-primary,#2563eb)]"
-                                                />
+                                {visibleGroups.map(group => {
+                                    const { sent, count } = roomProgress(group);
+                                    return (
+                                        <section key={group.name}>
+                                            <div className="bg-gray-50 dark:bg-gray-800 p-4 space-y-2">
+                                                <h4 className="font-semibold">{group.name} ({group.rows.length})</h4>
+                                                <Button variant="outline" size="sm" disabled={generating}
+                                                    onClick={() => downloadRoom(group)} className="gap-2">
+                                                    <Download className="h-4 w-4" />
+                                                    {sent === count
+                                                        ? "Retélécharger le dortoir"
+                                                        : sent ? `Reprendre à la feuille ${sent + 1}` : "Télécharger le dortoir"}
+                                                    {" "}({count} PDF)
+                                                </Button>
+                                                {sent > 0 && <p className="text-xs text-text-secondary">{sent}/{count} PDF lancés</p>}
+                                            </div>
+                                            {group.rows.filter(p => visibleIds.has(p.id)).map((participant) => (
+                                                <div
+                                                    key={participant.id}
+                                                    onClick={() => !generating && setSelectedId(participant.id)}
+                                                    className={`p-4 cursor-pointer transition-all hover:bg-gray-50 dark:hover:bg-white/5 flex items-center gap-4 ${selectedParticipant?.id === participant.id
+                                                        ? "bg-primary/5 border-l-4 border-primary"
+                                                        : ""
+                                                        }`}
+                                                >
+                                                    {/* Checkbox de sélection */}
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={checkedIds.has(participant.id)}
+                                                        disabled={generating}
+                                                        onChange={() => toggleCheck(participant.id)}
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary cursor-pointer flex-shrink-0 accent-[var(--color-primary,#2563eb)]"
+                                                    />
 
-                                                {/* Photo */}
-                                                <div className="w-12 h-12 rounded-full overflow-hidden bg-gray-200 dark:bg-gray-700 flex-shrink-0 flex items-center justify-center">
-                                                    {participant.photo_url ? (
-                                                        <img
-                                                            src={participant.photo_url}
-                                                            alt={participant.nom}
-                                                            className="w-full h-full object-cover"
-                                                        />
-                                                    ) : (
-                                                        <span className="text-xl font-bold text-gray-400">
-                                                            {participant.nom?.[0]?.toUpperCase()}
-                                                        </span>
+                                                    {/* Photo */}
+                                                    <div className="w-12 h-12 rounded-full overflow-hidden bg-gray-200 dark:bg-gray-700 flex-shrink-0 flex items-center justify-center">
+                                                        {participant.photo_url ? (
+                                                            <img
+                                                                src={participant.photo_url}
+                                                                alt={participant.nom}
+                                                                className="w-full h-full object-cover"
+                                                            />
+                                                        ) : (
+                                                            <span className="text-xl font-bold text-gray-400">
+                                                                {participant.nom?.[0]?.toUpperCase()}
+                                                            </span>
+                                                        )}
+                                                    </div>
+
+                                                    {/* Infos */}
+                                                    <div className="flex-1 min-w-0">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-semibold text-text-main dark:text-white truncate">
+                                                                {participant.nom} {participant.prenom}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex items-center gap-2 mt-1">
+                                                            <span className="text-xs font-mono text-primary font-bold">
+                                                                {participant.reference_id || "-"}
+                                                            </span>
+                                                            <span className="text-xs text-text-secondary">•</span>
+                                                            <span className="text-xs text-text-secondary truncate">
+                                                                {participant.dortoir_nom}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Indicateur sélection */}
+                                                    {selectedParticipant?.id === participant.id && (
+                                                        <ChevronRight className="w-5 h-5 text-primary flex-shrink-0" />
                                                     )}
                                                 </div>
-
-                                                {/* Infos */}
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="font-semibold text-text-main dark:text-white truncate">
-                                                            {participant.nom} {participant.prenom}
-                                                        </span>
-                                                    </div>
-                                                    <div className="flex items-center gap-2 mt-1">
-                                                        <span className="text-xs font-mono text-primary font-bold">
-                                                            {participant.reference_id || "-"}
-                                                        </span>
-                                                        <span className="text-xs text-text-secondary">•</span>
-                                                        <span className="text-xs text-text-secondary truncate">
-                                                            {participant.dortoir_nom}
-                                                        </span>
-                                                    </div>
-                                                </div>
-
-                                                {/* Indicateur sélection */}
-                                                {selectedParticipant?.id === participant.id && (
-                                                    <ChevronRight className="w-5 h-5 text-primary flex-shrink-0" />
-                                                )}
-                                            </div>
-                                        ))}
-                                    </section>
-                                ))}
+                                            ))}
+                                        </section>
+                                    );
+                                })}
                             </div>
                         )}
                     </div>
