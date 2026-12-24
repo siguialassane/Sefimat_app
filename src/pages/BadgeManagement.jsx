@@ -1,10 +1,10 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useBadgeSheets } from "@/hooks/useBadgeSheets";
+import { BadgeLots, BadgeProgress } from "@/components/BadgeLots";
+import { groupBadgeMembers } from "@/lib/memberBadgeBatches";
+import { useState, useRef, useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
 import {
     Search,
     Download,
@@ -14,7 +14,6 @@ import {
     CheckCircle,
     RefreshCw,
     ChevronRight,
-    AlertCircle,
 } from "lucide-react";
 import { useData } from "@/contexts";
 import { notify } from "@/components/ui/toast";
@@ -217,16 +216,21 @@ function BadgePreview({ participant, badgeRef }) {
     );
 }
 
+function SeminaristBadge({ member, badgeRef }) {
+    return <BadgePreview participant={member} badgeRef={badgeRef} />;
+}
+
 function ParticipantBadgeManagement() {
     // Utiliser le DataContext global
     const { inscriptions: allInscriptions, dortoirs, loading, refresh } = useData();
-    
+
     const [searchTerm, setSearchTerm] = useState("");
     const [dortoirFilter, setDortoirFilter] = useState("");
-    const [selectedParticipant, setSelectedParticipant] = useState(null);
+    const [selectedId, setSelectedId] = useState(null);
     const [generating, setGenerating] = useState(false);
     const [checkedIds, setCheckedIds] = useState(new Set());
     const badgeRef = useRef(null);
+    const { portal, progress, exportSheets, downloadBatch, completed } = useBadgeSheets(SeminaristBadge, setGenerating, 3);
 
     // Filtrer les participants validés depuis le DataContext
     const participants = useMemo(() => {
@@ -234,7 +238,7 @@ function ParticipantBadgeManagement() {
             .filter(p => p.statut === "valide")
             .map((p) => ({
                 ...p,
-                dortoir_nom: p.dortoir?.nom || dortoirs.find(d => d.id === p.dortoir_id)?.nom || "Non assigné",
+                dortoir_nom: p.dortoir?.nom?.trim() || dortoirs.find(d => d.id === p.dortoir_id)?.nom?.trim() || "Non assigné",
             }));
     }, [allInscriptions, dortoirs]);
 
@@ -253,18 +257,17 @@ function ParticipantBadgeManagement() {
         }
 
         if (dortoirFilter) {
-            filtered = filtered.filter((p) => p.dortoir_id === dortoirFilter);
+            filtered = filtered.filter((p) => String(p.dortoir_id) === dortoirFilter);
         }
 
         return filtered;
     }, [participants, searchTerm, dortoirFilter]);
 
-    // Sélectionner automatiquement le premier participant si aucun n'est sélectionné
-    useEffect(() => {
-        if (filteredParticipants.length > 0 && !selectedParticipant) {
-            setSelectedParticipant(filteredParticipants[0]);
-        }
-    }, [filteredParticipants, selectedParticipant]);
+    const groups = useMemo(() => groupBadgeMembers(participants, p => p.dortoir_nom), [participants]);
+    const visibleIds = new Set(filteredParticipants.map(p => p.id));
+    const visibleGroups = groups.filter(group => group.rows.some(p => visibleIds.has(p.id)));
+
+    const selectedParticipant = filteredParticipants.find(p => p.id === selectedId) || filteredParticipants[0];
 
     // Participants cochés (dans la liste filtrée)
     const checkedParticipants = useMemo(
@@ -408,120 +411,28 @@ function ParticipantBadgeManagement() {
         }
     };
 
-    // Générer un PDF multi-pages pour une liste de participants
-    const generateBadgesPDF = async (participantsList, fileName) => {
-        if (participantsList.length === 0) {
-            notify.warning("Aucun participant à exporter", { title: "Export vide" });
-            return;
-        }
-
-        setGenerating(true);
-
-        try {
-            const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
-                import("html2canvas"),
-                import("jspdf"),
-            ]);
-
-            // Précharger l'image de fond du badge une seule fois
-            await preloadImage("/images/badge-seminariste-modele.png");
-
-            // Format A6 : 105mm x 148mm
-            const pdfWidth = 105;
-            const pdfHeight = 148;
-
-            const pdf = new jsPDF({
-                orientation: "portrait",
-                unit: "mm",
-                format: [pdfWidth, pdfHeight],
-                compress: false,
-            });
-
-            for (let i = 0; i < participantsList.length; i++) {
-                const participant = participantsList[i];
-                setSelectedParticipant(participant);
-
-                // Précharger la photo du participant si elle existe
-                if (participant.photo_url) {
-                    try {
-                        await preloadImage(participant.photo_url);
-                    } catch (e) {
-                        console.warn(`Photo non chargée pour ${participant.nom}:`, e);
-                    }
-                }
-
-                // Attendre le rendu DOM
-                await new Promise((resolve) => setTimeout(resolve, 500));
-
-                const element = badgeRef.current;
-                if (!element) continue;
-
-                // Attendre que les images soient chargées
-                await waitForImages(element);
-
-                const canvas = await html2canvas(element, {
-                    scale: 3,
-                    useCORS: true,
-                    allowTaint: false,
-                    backgroundColor: "#ffffff",
-                    logging: false,
-                    imageTimeout: 15000,
-                    onclone: (clonedDoc, clonedElement) => {
-                        clonedElement.style.transform = 'none';
-                        clonedElement.style.opacity = '1';
-                    }
-                });
-
-                const imgData = canvas.toDataURL("image/png", 1.0);
-
-                if (i > 0) {
-                    pdf.addPage([pdfWidth, pdfHeight]);
-                }
-
-                pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
-            }
-
-            pdf.save(fileName);
-            notify.success(`Export de ${participantsList.length} badge(s) terminé.`, { title: "Export réussi" });
-
-        } catch (error) {
-            console.error("Erreur génération badges:", error);
-            notify.error("Erreur lors de la génération des badges", { title: "Export impossible" });
-        } finally {
-            setGenerating(false);
-        }
+    const exportParticipants = (list, label, suffix) => {
+        const selection = groupBadgeMembers(list, p => p.dortoir_nom);
+        const date = new Date().toISOString().slice(0, 10);
+        return exportSheets(selection, `badges-seminaristes-${suffix}-${date}.pdf`, label);
     };
 
-    // Générer tous les badges en PDF
-    const generateAllBadges = () =>
-        generateBadgesPDF(
-            filteredParticipants,
-            `badges_sefimap_${new Date().toISOString().split("T")[0]}.pdf`
-        );
-
-    // Générer uniquement les badges cochés
-    const generateSelectedBadges = () =>
-        generateBadgesPDF(
-            checkedParticipants,
-            `badges_selection_sefimap_${new Date().toISOString().split("T")[0]}.pdf`
-        );
-
     return (
-        <div className="h-full flex flex-col overflow-hidden">
+        <div className="h-full flex flex-col overflow-auto">
             {/* Header */}
-            <header className="bg-surface-light dark:bg-surface-dark border-b border-border-light dark:border-border-dark py-4 px-6 flex justify-between items-center z-10 flex-shrink-0">
+            <header className="bg-surface-light dark:bg-surface-dark border-b border-border-light dark:border-border-dark py-4 px-6 flex flex-wrap gap-3 justify-between items-center z-10 flex-shrink-0">
                 <div>
                     <h1 className="text-2xl font-bold text-text-main dark:text-white tracking-tight flex items-center gap-2">
                         <IdCard className="w-6 h-6 text-primary" />
                         Gestion des Badges
                     </h1>
                     <p className="text-sm text-text-secondary dark:text-gray-400 mt-1">
-                        Sélectionnez un participant pour prévisualiser et télécharger son badge
+                        A4 · 4 badges A6 par feuille. Imprimez à 100 %. Les lots couvrent le dortoir entier.
                     </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                     <Button
-                        onClick={generateSelectedBadges}
+                        onClick={() => exportParticipants(checkedParticipants, "Sélection", "selection")}
                         disabled={generating || checkedParticipants.length === 0}
                         variant="outline"
                         className="gap-2"
@@ -534,7 +445,7 @@ function ParticipantBadgeManagement() {
                         Exporter la sélection ({checkedParticipants.length})
                     </Button>
                     <Button
-                        onClick={generateAllBadges}
+                        onClick={() => exportParticipants(filteredParticipants, "Tous les résultats", "tous")}
                         disabled={generating || filteredParticipants.length === 0}
                         className="gap-2"
                     >
@@ -548,24 +459,26 @@ function ParticipantBadgeManagement() {
                 </div>
             </header>
 
+            {portal}
+            <BadgeProgress progress={progress} />
             {/* Main Content - Split Layout */}
-            <div className="flex-1 flex overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-auto">
                 {/* Left Panel - Liste des participants */}
-                <div className="w-1/2 border-r border-border-light dark:border-border-dark flex flex-col overflow-hidden">
+                <div className="w-full lg:w-1/2 min-h-[430px] lg:min-h-0 border-r border-border-light dark:border-border-dark flex flex-col overflow-hidden">
                     {/* Filtres */}
                     <div className="p-4 border-b border-border-light dark:border-border-dark bg-gray-50 dark:bg-gray-800/50">
-                        <div className="flex gap-3">
-                            <div className="flex-1 relative">
+                        <div className="flex flex-wrap gap-3">
+                            <div className="flex-1 min-w-36 relative">
                                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
                                 <Input
                                     placeholder="Rechercher par nom, prénom ou ID..."
-                                    value={searchTerm}
+                                    disabled={generating} value={searchTerm}
                                     onChange={(e) => setSearchTerm(e.target.value)}
                                     className="pl-10"
                                 />
                             </div>
                             <Select
-                                value={dortoirFilter}
+                                disabled={generating} value={dortoirFilter}
                                 onChange={(e) => setDortoirFilter(e.target.value)}
                                 className="w-40"
                             >
@@ -584,7 +497,7 @@ function ParticipantBadgeManagement() {
                                     type="checkbox"
                                     checked={allChecked}
                                     onChange={toggleCheckAll}
-                                    disabled={filteredParticipants.length === 0}
+                                    disabled={generating || filteredParticipants.length === 0}
                                     className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary cursor-pointer accent-[var(--color-primary,#2563eb)]"
                                 />
                                 <span>
@@ -622,62 +535,69 @@ function ParticipantBadgeManagement() {
                             </div>
                         ) : (
                             <div className="divide-y divide-border-light dark:divide-border-dark">
-                                {filteredParticipants.map((participant) => (
-                                    <div
-                                        key={participant.id}
-                                        onClick={() => setSelectedParticipant(participant)}
-                                        className={`p-4 cursor-pointer transition-all hover:bg-gray-50 dark:hover:bg-white/5 flex items-center gap-4 ${selectedParticipant?.id === participant.id
-                                            ? "bg-primary/5 border-l-4 border-primary"
-                                            : ""
-                                            }`}
-                                    >
-                                        {/* Checkbox de sélection */}
-                                        <input
-                                            type="checkbox"
-                                            checked={checkedIds.has(participant.id)}
-                                            onChange={() => toggleCheck(participant.id)}
-                                            onClick={(e) => e.stopPropagation()}
-                                            className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary cursor-pointer flex-shrink-0 accent-[var(--color-primary,#2563eb)]"
-                                        />
-
-                                        {/* Photo */}
-                                        <div className="w-12 h-12 rounded-full overflow-hidden bg-gray-200 dark:bg-gray-700 flex-shrink-0 flex items-center justify-center">
-                                            {participant.photo_url ? (
-                                                <img
-                                                    src={participant.photo_url}
-                                                    alt={participant.nom}
-                                                    className="w-full h-full object-cover"
+                                {visibleGroups.map(group => (
+                                    <section key={group.name}>
+                                        <BadgeLots group={group} busy={generating} completedLots={completed}
+                                            downloadBatch={(g, lot) => downloadBatch(g, lot, "seminaristes-")} />
+                                        {group.rows.filter(p => visibleIds.has(p.id)).map((participant) => (
+                                            <div
+                                                key={participant.id}
+                                                onClick={() => !generating && setSelectedId(participant.id)}
+                                                className={`p-4 cursor-pointer transition-all hover:bg-gray-50 dark:hover:bg-white/5 flex items-center gap-4 ${selectedParticipant?.id === participant.id
+                                                    ? "bg-primary/5 border-l-4 border-primary"
+                                                    : ""
+                                                    }`}
+                                            >
+                                                {/* Checkbox de sélection */}
+                                                <input
+                                                    type="checkbox"
+                                                    checked={checkedIds.has(participant.id)}
+                                                    disabled={generating}
+                                                    onChange={() => toggleCheck(participant.id)}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary cursor-pointer flex-shrink-0 accent-[var(--color-primary,#2563eb)]"
                                                 />
-                                            ) : (
-                                                <span className="text-xl font-bold text-gray-400">
-                                                    {participant.nom?.[0]?.toUpperCase()}
-                                                </span>
-                                            )}
-                                        </div>
 
-                                        {/* Infos */}
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex items-center gap-2">
-                                                <span className="font-semibold text-text-main dark:text-white truncate">
-                                                    {participant.nom} {participant.prenom}
-                                                </span>
-                                            </div>
-                                            <div className="flex items-center gap-2 mt-1">
-                                                <span className="text-xs font-mono text-primary font-bold">
-                                                    {participant.reference_id || "-"}
-                                                </span>
-                                                <span className="text-xs text-text-secondary">•</span>
-                                                <span className="text-xs text-text-secondary truncate">
-                                                    {participant.dortoir_nom}
-                                                </span>
-                                            </div>
-                                        </div>
+                                                {/* Photo */}
+                                                <div className="w-12 h-12 rounded-full overflow-hidden bg-gray-200 dark:bg-gray-700 flex-shrink-0 flex items-center justify-center">
+                                                    {participant.photo_url ? (
+                                                        <img
+                                                            src={participant.photo_url}
+                                                            alt={participant.nom}
+                                                            className="w-full h-full object-cover"
+                                                        />
+                                                    ) : (
+                                                        <span className="text-xl font-bold text-gray-400">
+                                                            {participant.nom?.[0]?.toUpperCase()}
+                                                        </span>
+                                                    )}
+                                                </div>
 
-                                        {/* Indicateur sélection */}
-                                        {selectedParticipant?.id === participant.id && (
-                                            <ChevronRight className="w-5 h-5 text-primary flex-shrink-0" />
-                                        )}
-                                    </div>
+                                                {/* Infos */}
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="font-semibold text-text-main dark:text-white truncate">
+                                                            {participant.nom} {participant.prenom}
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-center gap-2 mt-1">
+                                                        <span className="text-xs font-mono text-primary font-bold">
+                                                            {participant.reference_id || "-"}
+                                                        </span>
+                                                        <span className="text-xs text-text-secondary">•</span>
+                                                        <span className="text-xs text-text-secondary truncate">
+                                                            {participant.dortoir_nom}
+                                                        </span>
+                                                    </div>
+                                                </div>
+
+                                                {/* Indicateur sélection */}
+                                                {selectedParticipant?.id === participant.id && (
+                                                    <ChevronRight className="w-5 h-5 text-primary flex-shrink-0" />
+                                                )}
+                                            </div>
+                                        ))}
+                                    </section>
                                 ))}
                             </div>
                         )}
@@ -685,7 +605,7 @@ function ParticipantBadgeManagement() {
                 </div>
 
                 {/* Right Panel - Preview du badge */}
-                <div className="w-1/2 flex flex-col overflow-hidden bg-gray-100 dark:bg-gray-900">
+                <div className="w-full lg:w-1/2 min-h-[680px] lg:min-h-0 flex flex-col overflow-hidden bg-gray-100 dark:bg-gray-900">
                     {/* Preview Header */}
                     <div className="p-4 border-b border-border-light dark:border-border-dark bg-white dark:bg-surface-dark">
                         <h2 className="font-semibold text-text-main dark:text-white flex items-center gap-2">
@@ -700,8 +620,8 @@ function ParticipantBadgeManagement() {
                     </div>
 
                     {/* Preview Content */}
-                    <div className="flex-1 flex items-center justify-center p-8 overflow-auto">
-                        <div className="shadow-2xl rounded-lg overflow-hidden">
+                    <div className="flex-1 flex items-start justify-start p-2 overflow-auto">
+                        <div className="shadow-2xl rounded-lg overflow-hidden shrink-0 m-auto">
                             <BadgePreview
                                 participant={selectedParticipant}
                                 badgeRef={badgeRef}

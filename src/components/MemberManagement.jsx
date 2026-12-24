@@ -1,11 +1,12 @@
-import { createPortal, flushSync } from "react-dom";
-import { useEffect, useRef, useState } from "react";
+import { useBadgeSheets } from "@/hooks/useBadgeSheets";
+import { BadgeLots, BadgeProgress } from "@/components/BadgeLots";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Copy, Download, RefreshCw, Trash2 } from "lucide-react";
 import { supabase as memberClient } from "@/lib/supabase";
 import { GuestBadge } from "@/components/GuestBadge";
 import { GUEST_BADGES } from "@/lib/guestBadges";
 import { MemberBadge } from "@/components/MemberBadge";
-import { A6_HEIGHT, A6_WIDTH, BADGES_PER_BATCH, badgeSlot, groupBadgeMembers, memberGroupName } from "@/lib/memberBadgeBatches";
+import { A6_HEIGHT, A6_WIDTH, groupBadgeMembers, memberGroupName } from "@/lib/memberBadgeBatches";
 import { COMMISSIONS } from "@/lib/commissions";
 import { fetchAllMembers, makeMembersPdf, findPossibleDuplicates } from "@/lib/membersPdf";
 import { Button } from "@/components/ui/button";
@@ -28,18 +29,13 @@ export function MemberManagement({ guests = false }) {
     const [busy, setBusy] = useState(false);
     const [exporting, setExporting] = useState(false);
     const badgeRef = useRef(null);
-    const batchBadgeRef = useRef(null);
-    const batchRunning = useRef(false);
-    const [batchMember, setBatchMember] = useState(null);
-    const [batchTarget, setBatchTarget] = useState(null);
-    const [batchProgress, setBatchProgress] = useState(null);
-    const [completedLots, setCompletedLots] = useState({});
+    const { portal, progress, downloadBatch, completed: completedLots } = useBadgeSheets(Badge, setBusy);
     const siteOrigin = import.meta.env.VITE_PUBLIC_SITE_URL ||
         (["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
             ? "https://sefimat-app.vercel.app" : window.location.origin);
     const registrationLink = `${siteOrigin.replace(/\/$/, "")}${registrationPath}`;
 
-    const load = async () => {
+    const load = useCallback(async () => {
         let rows;
         try { rows = await fetchAllMembers(memberClient, "*", table); }
         catch (error) { notify.error(error.message, { title: "Chargement impossible" }); return; }
@@ -58,7 +54,7 @@ export function MemberManagement({ guests = false }) {
         const membersWithPhotos = rows.map((item, index) => ({ ...item, photo_path: paths[index], photo_url: signedByPath.get(paths[index]) || "" }));
         setMembers(membersWithPhotos);
         setSelected((old) => membersWithPhotos.find((item) => item.id === old?.id) || membersWithPhotos[0] || null);
-    };
+    }, [table, bucket, guests]);
 
     useEffect(() => {
         const initialLoad = setTimeout(load, 0);
@@ -66,7 +62,7 @@ export function MemberManagement({ guests = false }) {
             .on("postgres_changes", { event: "*", schema: "public", table }, () => { load(); })
             .subscribe();
         return () => { clearTimeout(initialLoad); memberClient.removeChannel(channel); };
-    }, []);
+    }, [load, table]);
 
     const remove = async (member) => {
         if (!window.confirm(`Supprimer l'inscription de ${member.nom} ${member.prenom} ?`)) return;
@@ -104,83 +100,6 @@ export function MemberManagement({ guests = false }) {
             notify.success(`${rows.length} membre(s) inclus dans la liste complète.`, { title: "PDF téléchargé" });
         } catch (error) { notify.error(error.message || "Veuillez réessayer.", { title: "Téléchargement impossible" }); }
         finally { setExporting(false); }
-    };
-    const downloadBatch = async (group, lot) => {
-        if (busy || batchRunning.current) return;
-        const rows = group.rows.slice(lot * BADGES_PER_BATCH, (lot + 1) * BADGES_PER_BATCH);
-        if (!rows.length) return;
-        batchRunning.current = true;
-        setBusy(true);
-        setBatchProgress({ name: group.name, lot, done: 0, total: rows.length });
-        let frame;
-        try {
-            const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
-            // Isoler le badge évite de recopier et charger toute la page à chaque capture.
-            frame = document.createElement("iframe");
-            frame.title = "Préparation des badges";
-            frame.tabIndex = -1;
-            frame.setAttribute("aria-hidden", "true");
-            Object.assign(frame.style, { position: "fixed", left: "-10000px", top: "0", width: "350px", height: "493px", border: "0" });
-            document.body.appendChild(frame);
-            const frameDocument = frame.contentDocument;
-            if (!frameDocument?.body) throw new Error("Préparation du document impossible.");
-            frameDocument.body.style.margin = "0";
-            const target = frameDocument.createElement("div");
-            frameDocument.body.appendChild(target);
-            flushSync(() => setBatchTarget(target));
-            const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
-            const width = pdf.internal.pageSize.getWidth();
-            const height = pdf.internal.pageSize.getHeight();
-            let page = 0;
-            for (const [index, member] of rows.entries()) {
-                // Yield between captures so the progress bar can paint and the page stays responsive.
-                await new Promise((resolve) => setTimeout(resolve, 30));
-                flushSync(() => setBatchMember(member));
-                const node = batchBadgeRef.current;
-                if (!node) throw new Error("L’onglet des badges a été fermé.");
-                let imageTimer;
-                try {
-                    await Promise.race([
-                        Promise.all([...node.querySelectorAll("img")].map((img) => img.decode())),
-                        new Promise((_, reject) => {
-                            imageTimer = setTimeout(() => reject(new Error("Délai dépassé")), 10000);
-                        }),
-                    ]);
-                } catch {
-                    throw new Error(`Image du badge indisponible pour ${member.nom} ${member.prenom}. Actualisez la liste puis réessayez.`);
-                } finally { clearTimeout(imageTimer); }
-                const canvas = await html2canvas(node, {
-                    scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false, imageTimeout: 10000,
-                });
-                try {
-                    if (!batchBadgeRef.current) throw new Error("L’onglet des badges a été fermé.");
-                    const slot = badgeSlot(index, width, height);
-                    if (slot.page > page) { pdf.addPage(); page = slot.page; }
-                    pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG",
-                        slot.x, slot.y, A6_WIDTH, A6_HEIGHT);
-                    setBatchProgress({ name: group.name, lot, done: index + 1, total: rows.length });
-                } finally { canvas.width = canvas.height = 0; }
-            }
-            for (let i = 1; i <= pdf.getNumberOfPages(); i++) {
-                pdf.setPage(i);
-                pdf.setDrawColor(155);
-                pdf.setLineWidth(0.15);
-                pdf.line(width / 2, 0, width / 2, height);
-                pdf.line(0, height / 2, width, height / 2);
-            }
-            const safeName = group.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-                .replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
-            pdf.save(`badges-${guests ? "invites-" : ""}${safeName || "cellule"}-lot-${lot + 1}.pdf`);
-            setCompletedLots((prev) => ({ ...prev, [group.name]: [...new Set([...(prev[group.name] || []), lot])] }));
-        } catch (error) {
-            notify.error(error.message || "Impossible de générer ce lot. Réessayez.");
-        } finally {
-            batchRunning.current = false;
-            flushSync(() => { setBatchMember(null); setBatchTarget(null); });
-            frame?.remove();
-            setBatchProgress(null);
-            setBusy(false);
-        }
     };
     const copyLink = async () => {
         try { await navigator.clipboard.writeText(registrationLink); notify.success("Lien copié."); }
@@ -232,10 +151,7 @@ export function MemberManagement({ guests = false }) {
                     </div>
                 </details>
             </Card>}
-            {batchTarget && batchMember && createPortal(
-                <Badge member={batchMember} badgeRef={batchBadgeRef} />,
-                batchTarget
-            )}
+            {portal}
             {
                 <div className="grid lg:grid-cols-2 gap-6">
                     <Card className="overflow-hidden">
@@ -247,32 +163,13 @@ export function MemberManagement({ guests = false }) {
                             <Input placeholder={guests ? "Rechercher un invité ou une fonction" : "Rechercher un membre ou une commission"} disabled={busy} value={search} onChange={(e) => setSearch(e.target.value)} />
                             <p className="text-xs text-text-secondary">PDF A4 : 4 badges A6 par page. Imprimez à 100 % (taille réelle). Les lots incluent {guests ? "tous les invités de la fonction" : "tous les membres de la commission"}.</p>
                         </div>
+                        <BadgeProgress progress={progress} />
                         <div className="divide-y divide-border-light dark:divide-border-dark max-h-[600px] overflow-y-auto">
                             {visibleGroups.length === 0 && <p className="p-5 text-text-secondary text-sm">{guests ? "Aucun invité trouvé." : "Aucun membre trouvé."}</p>}
                             {visibleGroups.map((group) => {
-                                const lots = Math.ceil(group.rows.length / BADGES_PER_BATCH);
-                                const progress = batchProgress?.name === group.name ? batchProgress : null;
                                 return <section key={group.name}>
-                                    <div className="bg-gray-50 dark:bg-gray-800 p-4 space-y-2">
-                                        <h4 className="font-semibold">{group.name} <span className="text-sm text-text-secondary">({group.rows.length})</span></h4>
-                                        <div className="flex flex-wrap gap-2">
-                                            {Array.from({ length: lots }, (_, lot) => {
-                                                const first = lot * BADGES_PER_BATCH + 1;
-                                                const last = Math.min((lot + 1) * BADGES_PER_BATCH, group.rows.length);
-                                                const completed = completedLots[group.name]?.includes(lot);
-                                                return <Button key={lot} variant="outline" size="sm" disabled={busy}
-                                                    onClick={() => downloadBatch(group, lot)} className="gap-2">
-                                                    <Download className="h-4 w-4" />
-                                                    {completed ? "Retélécharger" : "Télécharger"} le lot {lot + 1} ({first} à {last})
-                                                </Button>;
-                                            })}
-                                        </div>
-                                        {progress && <div className="space-y-1" role="status" aria-live="polite">
-                                            <p className="text-xs">Lot {progress.lot + 1} : {progress.done}/{progress.total} badges préparés</p>
-                                            <progress className="w-full" aria-label={`Progression du lot ${progress.lot + 1}`}
-                                                value={progress.done} max={progress.total} />
-                                        </div>}
-                                    </div>
+                                    <BadgeLots group={group} busy={busy} completedLots={completedLots}
+                                        downloadBatch={(g, lot) => downloadBatch(g, lot, guests ? "invites-" : "")} />
                                     {group.rows.filter(({ id }) => visibleIds.has(id)).map((member) => <div key={member.id} className="p-4 flex items-center gap-3 border-t border-border-light dark:border-border-dark">
                                         <button type="button" onClick={() => setSelected(member)} disabled={busy} className="flex items-center gap-3 text-left flex-1 min-w-0">
                                             {member.photo_url ? <img src={member.photo_url} alt="" loading="lazy" className="h-11 w-11 rounded-full object-cover bg-gray-100" /> : <span className="h-11 w-11 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center shrink-0">{member.nom?.charAt(0)}</span>}
