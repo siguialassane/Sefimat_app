@@ -233,23 +233,16 @@ export function ReportMonitor() {
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
-    const [accessKey] = useState(() => new URLSearchParams(location.hash.slice(1)).get("acces") || localStorage.getItem("sefimap-monitor-acces"));
-    useEffect(() => {
-        if (location.hash.startsWith("#acces=")) history.replaceState(null, "", location.pathname);
-    }, []);
     async function load(date) {
         if (busy) return;
         setBusy(true);
         setError("");
         try {
             const args = { identifiant: id, secret: password, date_rapport: date };
-            const result = accessKey
-                ? await call("rapport_suivi_direct", { ...args, acces: accessKey })
-                : await call("rapport_suivi", args);
-            if (accessKey) localStorage.setItem("sefimap-monitor-acces", accessKey);
+            const result = await call("rapport_monitor_connexion", args);
             setData(result);
         } catch (e) {
-            setError(accessKey ? e.message : "Accès refusé. Sur un nouvel appareil, ouvrez d’abord votre lien privé de monitoring.");
+            setError(e.message);
         } finally { setBusy(false); }
     }
     function exit() {
