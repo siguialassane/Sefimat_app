@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { ArrowRight, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, LogOut, Save, UserRound } from "lucide-react";
@@ -77,11 +76,11 @@ function FormFields({ fields, values, onChange, busy }) {
 }
 
 export function CellReport() {
-    const invite = new URLSearchParams(location.hash.slice(1)).get("invitation");
-    const [token, setToken] = useState(() => invite ? "" : sessionStorage.getItem(sessionKey) || "");
+    const [token, setToken] = useState(() => sessionStorage.getItem(sessionKey) || "");
     const [phone, setPhone] = useState("");
     const [name, setName] = useState("");
     const [cell, setCell] = useState("");
+    const [active, setActive] = useState(false);
     const [password, setPassword] = useState("");
     const [report, setReport] = useState(null);
     const [values, setValues] = useState({});
@@ -125,9 +124,9 @@ export function CellReport() {
         setBusy(true); setError("");
         try {
             const numero = phone.replace(/[^0-9]/g, "").replace(/^(?:00225|225)(?=\d{10}$)/, "");
-            const action = invite ? name ? "activer" : "identifier" : "connexion";
-            const data = await call("rapport_acces", { action, numero, secret: password, invitation_id: invite });
-            if (action === "identifier") { setName(data.nom); setCell(data.cellule); return; }
+            const action = name ? (active ? "connexion" : "activer") : "identifier";
+            const data = await call("rapport_acces", { action, numero, secret: password });
+            if (action === "identifier") { setName(data.nom); setCell(data.cellule); setActive(data.active); return; }
             history.replaceState(null, "", location.pathname);
             sessionStorage.setItem(sessionKey, data.jeton); setToken(data.jeton); setPassword(""); setName("");
         } catch (e) { setError(e.message); } finally { setBusy(false); }
@@ -145,17 +144,17 @@ export function CellReport() {
         catch (e) { setError(e.message); return; }
         sessionStorage.removeItem(sessionKey); setToken(""); setReport(null); setValues({}); setError(""); setSection(0); setPage(0);
     }
-    if (!token) return <Shell title={invite ? "Premier accès" : "Connexion à ma cellule"}>
-        <AccessForm submit={login} error={error} busy={busy} button={invite ? name ? "Créer mon accès" : "Continuer" : "Se connecter"}>
+    if (!token) return <Shell title="Connexion à ma cellule">
+        <AccessForm submit={login} error={error} busy={busy} button={!name ? "Continuer" : active ? "Se connecter" : "Créer mon accès"}>
             <label>Numéro de téléphone
                 <Input type="tel" autoComplete="tel" placeholder="Ex. 05 00 00 00 00" required value={phone} readOnly={!!name} onChange={e => setPhone(e.target.value)} />
             </label>
             {name && <div className="report-identity"><UserRound size={20}/><div><strong>{name}</strong><small>{cell}</small></div></div>}
-            {(!invite || name) && <label>{invite ? "Créez votre mot de passe" : "Mot de passe"}
-                <Input required type="password" minLength={invite ? 8 : 1} autoComplete={invite ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} />
+            {name && <label>{active ? "Mot de passe" : "Créez votre mot de passe"}
+                <Input required type="password" minLength={active ? 1 : 8} autoComplete={active ? "current-password" : "new-password"} value={password} onChange={e => setPassword(e.target.value)} />
             </label>}
         </AccessForm>
-        {invite && <Link className="report-link" to="/rapport-cellule" onClick={() => {setName("");setPassword("");setError("");}}>J’ai déjà créé mon accès</Link>}
+        {name && <button type="button" className="report-link" onClick={() => {setName("");setPassword("");setError("");}}>Modifier le numéro</button>}
     </Shell>;
     if (!report) return <Shell title="Mon rapport">{error ? <><p role="alert">{error}</p><Button onClick={() => setRetry(retry+1)}>Réessayer</Button></> : "Chargement…"}</Shell>;
 

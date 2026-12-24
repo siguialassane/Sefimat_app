@@ -52,28 +52,33 @@ function ReportsTable({ cells, select }) {
 }
 
 function CellLinks({ cells }) {
-    const [copied, setCopied] = useState("");
-    const [fallback, setFallback] = useState("");
-    async function copy(cell) {
-        const url = location.origin + "/rapport-cellule" + (cell.invitation ? "#invitation=" + cell.invitation : "");
-        setFallback("");
-        setCopied("");
+    const [copied, setCopied] = useState(false);
+    const [fallback, setFallback] = useState(false);
+    const url = location.origin + "/rapport-cellule";
+    async function copy() {
+        setCopied(false);
+        setFallback(false);
         try {
             await navigator.clipboard.writeText(url);
-            setCopied(cell.id);
-        } catch { setFallback(cell.id); }
+            setCopied(true);
+        } catch { setFallback(true); }
     }
-    return <div className="grid gap-3 md:grid-cols-2">
-        {cells.map(cell => <Card key={cell.id} className="p-5 space-y-3">
-            <h2>{cell.cellule}</h2>
-            <p>{cell.nom}<small>{cell.telephone}</small></p>
-            <span className={cell.invitation ? "report-state" : "report-state received"}>{cell.invitation ? "Premier accès" : "Compte activé"}</span>
-            <Button variant="outline" className="w-full" onClick={() => copy(cell)}>
-                {copied === cell.id ? <><Check size={17}/>Lien copié</> : <><Copy size={17}/>{cell.invitation ? "Copier l’invitation" : "Copier le lien de connexion"}</>}
+    return <div className="space-y-4">
+        <Card className="p-5 space-y-3">
+            <h2>Lien unique des cellules</h2>
+            <p>Partagez ce lien avec les responsables. Chacun saisira son numéro pour accéder à sa cellule.</p>
+            <Button variant="outline" onClick={copy}>
+                {copied ? <><Check size={17}/>Lien copié</> : <><Copy size={17}/>Copier le lien</>}
             </Button>
-            {fallback === cell.id && <Input aria-label="Lien à copier" readOnly onFocus={e => e.target.select()}
-                value={location.origin + "/rapport-cellule" + (cell.invitation ? "#invitation=" + cell.invitation : "")}/>}
-        </Card>)}
+            {fallback && <Input aria-label="Lien à copier" readOnly onFocus={e => e.target.select()} value={url}/>}
+        </Card>
+        <div className="grid gap-3 md:grid-cols-2">
+            {cells.map(cell => <Card key={cell.id} className="p-5 space-y-3">
+                <h2>{cell.cellule}</h2>
+                <p>{cell.nom}<small>{cell.telephone}</small></p>
+                <span className={cell.invitation ? "report-state" : "report-state received"}>{cell.invitation ? "Premier accès" : "Compte activé"}</span>
+            </Card>)}
+        </div>
     </div>;
 }
 
