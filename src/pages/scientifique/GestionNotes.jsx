@@ -8,11 +8,20 @@ import { Select } from "@/components/ui/select";
 import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import { useData } from "@/contexts";
 import { supabase } from "@/lib/supabase";
+import { determinerNiveau, choisirClasseDisponible, NIVEAU_LABELS } from "@/lib/niveaux";
 import { isExcluScientifique } from "@/lib/scientifique";
 import { notify } from "@/components/ui/toast";
 
 export function GestionNotes() {
-    const { notesExamens, classes, dortoirs, updateNoteLocal } = useData();
+    const {
+        notesExamens,
+        classes,
+        configCapaciteClasses,
+        configSeuilsNiveaux,
+        dortoirs,
+        updateNoteLocal,
+        addClasseLocal,
+    } = useData();
 
     const [searchTerm, setSearchTerm] = useState("");
     const [filterNiveau, setFilterNiveau] = useState("all");
@@ -107,7 +116,9 @@ export function GestionNotes() {
 
     // Calculer la moyenne en temps réel pour une note
     const calculatePreviewMoyenne = useCallback((note) => {
-        const noteEntree = note.note_entree;
+        const noteEntree = editingNotes[note.id]?.note_entree !== undefined
+            ? parseFloat(editingNotes[note.id].note_entree)
+            : note.note_entree;
         const noteCahiers = editingNotes[note.id]?.note_cahiers !== undefined
             ? parseFloat(editingNotes[note.id].note_cahiers)
             : note.note_cahiers;
@@ -119,22 +130,83 @@ export function GestionNotes() {
             : note.note_sortie;
 
         // Si toutes les notes sont présentes, calculer la moyenne
-        if (noteEntree != null && !isNaN(noteCahiers) && !isNaN(noteConduite) && !isNaN(noteSortie)) {
+        if (noteEntree != null && !isNaN(noteEntree) && !isNaN(noteCahiers) && !isNaN(noteConduite) && !isNaN(noteSortie)) {
             return ((noteEntree + noteCahiers + noteConduite + noteSortie) / 4).toFixed(2);
         }
         return null;
     }, [editingNotes]);
 
-    // Sauvegarder les notes
+    // Trouver (ou créer si pleine) la salle la moins remplie pour un niveau donné
+    const trouverOuCreerClassePourReaffectation = useCallback(async (niveau, excludeNoteId) => {
+        const config = (configCapaciteClasses || []).find(c => c.niveau === niveau);
+        const capacite = config?.capacite || 50;
+
+        const classesDuNiveau = (classes || [])
+            .filter(c => c.niveau === niveau)
+            .sort((a, b) => a.numero - b.numero);
+
+        // Effectifs actuels (hors pépinières et hors la note en cours de déplacement)
+        const effectifs = {};
+        for (const n of notesExamens || []) {
+            if (n.id === excludeNoteId) continue;
+            if (isExcluScientifique(n.inscription)) continue;
+            if (n.classe_id) effectifs[n.classe_id] = (effectifs[n.classe_id] || 0) + 1;
+        }
+
+        const disponible = choisirClasseDisponible(classesDuNiveau, effectifs);
+        if (disponible) return disponible;
+
+        const nouveauNumero = classesDuNiveau.length > 0
+            ? Math.max(...classesDuNiveau.map(c => c.numero)) + 1
+            : 1;
+
+        const { data: nouvelleClasse, error } = await supabase
+            .from('classes')
+            .insert({
+                niveau,
+                numero: nouveauNumero,
+                capacite,
+            })
+            .select()
+            .single();
+
+        if (error) throw new Error(`Erreur création classe: ${error.message}`);
+        addClasseLocal(nouvelleClasse);
+        return nouvelleClasse;
+    }, [classes, notesExamens, configCapaciteClasses, addClasseLocal]);
+
+    // Sauvegarder les notes (avec réaffectation automatique de salle si la note d'entrée change de niveau)
     const handleSaveNotes = useCallback(async (noteId) => {
         const edits = editingNotes[noteId];
         if (!edits || Object.keys(edits).length === 0) return;
+
+        const currentNote = notesExamens.find(n => n.id === noteId);
+        if (!currentNote) return;
 
         setSavingIds(prev => new Set([...prev, noteId]));
 
         try {
             // Préparer les mises à jour
             const updates = {};
+            let reassignedClasse = null;
+
+            if (edits.note_entree !== undefined && edits.note_entree !== '') {
+                const val = parseFloat(edits.note_entree);
+                if (!isNaN(val) && val >= 0 && val <= 20) {
+                    updates.note_entree = val;
+                    const nouveauNiveau = determinerNiveau(val, configSeuilsNiveaux);
+                    if (nouveauNiveau) {
+                        const niveauChange = nouveauNiveau !== currentNote.niveau_attribue;
+                        const sansClasse = !currentNote.classe_id;
+                        if (niveauChange || sansClasse) {
+                            const cible = await trouverOuCreerClassePourReaffectation(nouveauNiveau, noteId);
+                            updates.niveau_attribue = nouveauNiveau;
+                            updates.classe_id = cible.id;
+                            reassignedClasse = cible;
+                        }
+                    }
+                }
+            }
             if (edits.note_cahiers !== undefined) {
                 const val = parseFloat(edits.note_cahiers);
                 if (!isNaN(val) && val >= 0 && val <= 20) {
@@ -172,7 +244,18 @@ export function GestionNotes() {
             if (error) throw error;
 
             // Mettre à jour localement (si le select ne renvoie rien, fallback sur les updates)
-            updateNoteLocal(noteId, data || updates);
+            updateNoteLocal(noteId, data || {
+                ...updates,
+                ...(reassignedClasse ? { classe: reassignedClasse } : {}),
+            });
+
+            if (reassignedClasse) {
+                const nomComplet = `${currentNote.inscription?.nom || ''} ${currentNote.inscription?.prenom || ''}`.trim();
+                notify.success(
+                    `${nomComplet || 'Participant'} réaffecté(e) dans ${reassignedClasse.nom} (${NIVEAU_LABELS[reassignedClasse.niveau] || reassignedClasse.niveau}).`,
+                    { title: "Note et salle mises à jour" }
+                );
+            }
 
             // Nettoyer les éditions
             setEditingNotes(prev => {
@@ -201,7 +284,7 @@ export function GestionNotes() {
                 return newSet;
             });
         }
-    }, [editingNotes, updateNoteLocal]);
+    }, [editingNotes, notesExamens, configSeuilsNiveaux, trouverOuCreerClassePourReaffectation, updateNoteLocal]);
 
     // Obtenir la valeur actuelle d'une note (édition ou originale)
     const getNoteValue = useCallback((note, field) => {
@@ -270,7 +353,7 @@ export function GestionNotes() {
                     Gestion des notes
                 </h1>
                 <p className="text-text-secondary mt-1">
-                    Saisir les notes des cahiers, conduite et examen de sortie
+                    Saisir ou modifier les notes d'entrée (avec réaffectation automatique de salle), cahiers, conduite et examen de sortie
                 </p>
             </div>
 
@@ -379,11 +462,30 @@ export function GestionNotes() {
                                                     <Badge variant={niveauLabels[note.niveau_attribue]?.color || 'default'}>
                                                         {note.classe?.nom || '-'}
                                                     </Badge>
+                                                    {(() => {
+                                                        const editedEntree = editingNotes[note.id]?.note_entree;
+                                                        if (editedEntree === undefined || editedEntree === '') return null;
+                                                        const nextNiveau = determinerNiveau(editedEntree, configSeuilsNiveaux);
+                                                        if (!nextNiveau || nextNiveau === note.niveau_attribue) return null;
+                                                        return (
+                                                            <p className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 mt-1">
+                                                                → {NIVEAU_LABELS[nextNiveau] || nextNiveau}
+                                                            </p>
+                                                        );
+                                                    })()}
                                                 </td>
                                                 <td className="py-3 px-2 text-center">
-                                                    <span className="font-medium text-text-main dark:text-white">
-                                                        {note.note_entree?.toFixed(1) || '-'}
-                                                    </span>
+                                                    <Input
+                                                        type="number"
+                                                        min="0"
+                                                        max="20"
+                                                        step="0.5"
+                                                        placeholder="-"
+                                                        value={getNoteValue(note, 'note_entree')}
+                                                        onChange={(e) => handleNoteChange(note.id, 'note_entree', e.target.value)}
+                                                        className="w-16 text-center mx-auto"
+                                                        disabled={isSaving}
+                                                    />
                                                 </td>
                                                 <td className="py-3 px-2">
                                                     <Input
