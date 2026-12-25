@@ -51,6 +51,7 @@ const ScanPhoto = lazy(() => import("@/pages/ScanPhoto").then((module) => ({ def
 const VisiteursDashboard = lazy(() => import("@/pages/visiteurs/VisiteursDashboard").then((module) => ({ default: module.VisiteursDashboard })));
 const VisiteurForm = lazy(() => import("@/pages/visiteurs/VisiteurForm").then((module) => ({ default: module.VisiteurForm })));
 const VisiteursList = lazy(() => import("@/pages/visiteurs/VisiteursList").then((module) => ({ default: module.VisiteursList })));
+const EnqueteSubstances = lazy(() => import("@/pages/EnqueteSubstances").then((module) => ({ default: module.EnqueteSubstances })));
 
 function App() {
   useEffect(() => {
@@ -94,6 +95,9 @@ function App() {
                 <Route path="/compte/mot-de-passe" element={<ProtectedRoute allowedRoles={["manager", "manager_section", "secretaire", "financier", "scientifique", "president"]}><ChangePassword /></ProtectedRoute>} />
                 {/* Photo par téléphone : page publique, jeton à usage unique */}
                 <Route path="/scan/:token" element={<ScanPhoto />} />
+
+                {/* Enquête prévention substances psychoactives (12 ans et +) */}
+                <Route path="/enquete" element={<EnqueteSubstances />} />
 
                 {/* Espace Accueil Visiteurs (lien dédié) */}
                 <Route path="/visiteurs" element={<VisiteursLayout />}>
