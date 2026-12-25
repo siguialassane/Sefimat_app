@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { ArrowLeft, BarChart3, Check, ChevronRight, ClipboardList, Copy, Link2, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, BarChart3, Check, ChevronRight, ClipboardList, Copy, Link2, Presentation, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { sectionsFor, stamp, dateLabel } from "@/lib/reportDisplay";
+import { ReunionStatsPanel } from "@/pages/ReunionStatsPanel";
 
 const tabs = [
+    { id: "reunion", label: "Synthèse Réunion", icon: Presentation },
     { id: "reports", label: "Rapports", icon: ClipboardList },
     { id: "stats", label: "Statistiques", icon: BarChart3 },
     { id: "links", label: "Invitations", icon: Link2 },
@@ -83,15 +85,17 @@ function CellLinks({ cells }) {
 }
 
 export function MonitorDashboard({ data, load, busy, error }) {
-    const [tab, setTab] = useState("reports");
+    const [tab, setTab] = useState("reunion");
     const [detail, setDetail] = useState("");
     const [search, setSearch] = useState("");
     const [filter, setFilter] = useState("all");
+    const [refreshKey, setRefreshKey] = useState(0);
     const cells = data.cellules.map(cell => ({
         ...cell, count: Object.keys(cell.champs).length,
         total: sectionsFor(cell.id).reduce((sum, s) => sum + s.fields.length, 0),
     }));
     const received = cells.filter(c => c.arrivee).length;
+    const santeCell = cells.find(c => c.id === "sante");
     const selected = cells.find(c => c.id === detail);
     const visible = cells.filter(c => (tab !== "reports" || filter === "all" || (filter === "received") === !!c.arrivee)
         && [c.cellule, c.nom, c.telephone].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
@@ -99,11 +103,15 @@ export function MonitorDashboard({ data, load, busy, error }) {
         setDetail(id);
         window.scrollTo(0, 0);
     }
+    function handleRefresh() {
+        setRefreshKey(k => k + 1);
+        load(data.jour);
+    }
     if (selected) return <CellDetails cell={selected} day={data.jour} close={() => select("")}/>;
     return <>
         <div className="report-date">
             <label>Journée<Input type="date" disabled={busy} value={data.jour} onChange={e => {if (e.target.value) load(e.target.value);}}/></label>
-            <Button variant="outline" disabled={busy} onClick={() => load(data.jour)}><RefreshCw size={16} className={busy ? "animate-spin" : ""}/>Actualiser</Button>
+            <Button variant="outline" disabled={busy} onClick={handleRefresh}><RefreshCw size={16} className={busy ? "animate-spin" : ""}/>Actualiser</Button>
         </div>
         {error && <p role="alert">{error}</p>}
         <div className="report-stats">
@@ -116,19 +124,25 @@ export function MonitorDashboard({ data, load, busy, error }) {
                 <view.icon size={17}/>{view.label}
             </button>)}
         </nav>
-        <div className="report-search"><Search size={18}/><Input aria-label="Rechercher une cellule" placeholder="Cellule, responsable ou numéro" value={search} onChange={e => setSearch(e.target.value)}/></div>
-        {tab === "reports" && <div className="report-filters">
-            {[["all","Toutes"],["received","Reçues"],["pending","En attente"]].map(([id, label]) => <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
-        </div>}
-        {!visible.length ? <Card className="p-5">Aucune cellule trouvée.</Card> :
-            tab === "reports" ? <ReportsTable cells={visible} select={select}/> :
-            tab === "links" ? <CellLinks cells={visible}/> :
-            <Card className="p-5 space-y-5">
-                <h2>Champs saisis par cellule</h2>
-                {visible.map(c => <button key={c.id} className="report-chart" onClick={() => select(c.id)}>
-                    <span className="report-between"><strong>{c.cellule}</strong><span className="shrink-0">{c.count} / {c.total}</span></span>
-                    <progress value={c.count} max={c.total} aria-label={c.cellule}/>
-                </button>)}
-            </Card>}
+        {tab === "reunion" ? (
+            <ReunionStatsPanel jour={data.jour} refreshKey={refreshKey} santeCell={santeCell} />
+        ) : (
+            <>
+                <div className="report-search"><Search size={18}/><Input aria-label="Rechercher une cellule" placeholder="Cellule, responsable ou numéro" value={search} onChange={e => setSearch(e.target.value)}/></div>
+                {tab === "reports" && <div className="report-filters">
+                    {[["all","Toutes"],["received","Reçues"],["pending","En attente"]].map(([id, label]) => <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
+                </div>}
+                {!visible.length ? <Card className="p-5">Aucune cellule trouvée.</Card> :
+                    tab === "reports" ? <ReportsTable cells={visible} select={select}/> :
+                    tab === "links" ? <CellLinks cells={visible}/> :
+                    <Card className="p-5 space-y-5">
+                        <h2>Champs saisis par cellule</h2>
+                        {visible.map(c => <button key={c.id} className="report-chart" onClick={() => select(c.id)}>
+                            <span className="report-between"><strong>{c.cellule}</strong><span className="shrink-0">{c.count} / {c.total}</span></span>
+                            <progress value={c.count} max={c.total} aria-label={c.cellule}/>
+                        </button>)}
+                    </Card>}
+            </>
+        )}
     </>;
 }
