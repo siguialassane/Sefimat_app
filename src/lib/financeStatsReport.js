@@ -102,11 +102,13 @@ export function computeFinanceStats({ inscriptions = [], paiements = [], chefsQu
       origine: "Présidents de section",
       nb_inscrits: 0, valides: 0, en_attente: 0, pepinieres: 0,
       total_recu: 0, total_attente: 0, total_refuse: 0, total_declare: 0, reste_du: 0,
+      items: [],
     },
     presentiel: {
       origine: "Présentiel / Guichet",
       nb_inscrits: 0, valides: 0, en_attente: 0, pepinieres: 0,
       total_recu: 0, total_attente: 0, total_refuse: 0, total_declare: 0, reste_du: 0,
+      items: [],
     },
   };
 
@@ -142,6 +144,15 @@ export function computeFinanceStats({ inscriptions = [], paiements = [], chefsQu
     if (paye === 1) g.nb_1f += 1;
     if (paye >= REQUIRED_PAYMENT_AMOUNT) g.nb_soldes_5000 += 1;
 
+    const detailItem = {
+      ...i,
+      _chefNom: isPres ? ((i.chef_quartier || chefById.get(i.chef_quartier_id))?.nom_complet || "Président inconnu") : "Présentiel / Guichet",
+      _recu: pStats.recu,
+      _attente: pStats.attente,
+      _refuse: pStats.refuse,
+      _reste: reste,
+    };
+
     const oBucket = isPres ? originMap.presidents : originMap.presentiel;
     oBucket.nb_inscrits += 1;
     if (isValide) oBucket.valides += 1;
@@ -152,12 +163,14 @@ export function computeFinanceStats({ inscriptions = [], paiements = [], chefsQu
     oBucket.total_refuse += pStats.refuse;
     oBucket.total_declare += paye;
     oBucket.reste_du += reste;
+    oBucket.items.push(detailItem);
 
-    const amt = amountMap.get(paye) || { montant: paye, nb_personnes: 0, nb_presidents: 0, nb_presentiel: 0, cumul_fcfa: 0 };
+    const amt = amountMap.get(paye) || { montant: paye, nb_personnes: 0, nb_presidents: 0, nb_presentiel: 0, cumul_fcfa: 0, items: [] };
     amt.nb_personnes += 1;
     if (isPres) amt.nb_presidents += 1;
     else amt.nb_presentiel += 1;
     amt.cumul_fcfa += paye;
+    amt.items.push(detailItem);
     amountMap.set(paye, amt);
 
     const chef = isPres ? (i.chef_quartier || chefById.get(i.chef_quartier_id)) : null;
@@ -176,6 +189,7 @@ export function computeFinanceStats({ inscriptions = [], paiements = [], chefsQu
       total_refuse: 0,
       total_declare: 0,
       reste_du: 0,
+      items: [],
     };
     pRow.nb_inscrits += 1;
     if (isValide) pRow.valides += 1;
@@ -187,6 +201,7 @@ export function computeFinanceStats({ inscriptions = [], paiements = [], chefsQu
     pRow.total_refuse += pStats.refuse;
     pRow.total_declare += paye;
     pRow.reste_du += reste;
+    pRow.items.push(detailItem);
     presMap.set(presKey, pRow);
 
     const canal = labelCanal(i.created_by);
@@ -201,11 +216,13 @@ export function computeFinanceStats({ inscriptions = [], paiements = [], chefsQu
       total_recu: 0,
       total_attente: 0,
       reste_du: 0,
+      items: [],
     };
     sRow.nb += 1;
     sRow.total_recu += pStats.recu;
     sRow.total_attente += pStats.attente;
     sRow.reste_du += reste;
+    sRow.items.push(detailItem);
     situationMap.set(sitKey, sRow);
   }
 
@@ -217,7 +234,7 @@ export function computeFinanceStats({ inscriptions = [], paiements = [], chefsQu
   }
 
   const allAmounts = Array.from(new Set([...STANDARD_AMOUNTS, ...amountMap.keys()])).sort((a, b) => a - b);
-  const amountRows = allAmounts.map((montant) => amountMap.get(montant) || { montant, nb_personnes: 0, nb_presidents: 0, nb_presentiel: 0, cumul_fcfa: 0 });
+  const amountRows = allAmounts.map((montant) => amountMap.get(montant) || { montant, nb_personnes: 0, nb_presidents: 0, nb_presentiel: 0, cumul_fcfa: 0, items: [] });
 
   const presidentRows = Array.from(presMap.values()).sort((a, b) => {
     if (a.is_presentiel !== b.is_presentiel) return a.is_presentiel ? 1 : -1;
