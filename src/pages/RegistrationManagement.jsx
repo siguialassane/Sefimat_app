@@ -229,7 +229,7 @@ export function RegistrationManagement() {
             }
         } catch (error) {
             console.error('Erreur mise à jour:', error);
-            alert('Erreur lors de la mise à jour de l\'inscription');
+            notify.error(error.message || "Erreur lors de la mise à jour de l’inscription.", { title: "Modification impossible" });
         }
     };
 

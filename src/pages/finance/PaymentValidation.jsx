@@ -11,6 +11,7 @@ import {
     canCancelFinanceValidation,
     canUnrejectFinance,
     getRemainingDue,
+    getRequiredAmount,
     isFinanceApproved,
     isFinanceRejected,
     isFinanceValidationPending,
@@ -67,7 +68,12 @@ export function PaymentValidation() {
     }, [allInscriptions]);
 
     const dossiersValides = useMemo(() => {
-        return allInscriptions.filter((inscription) => canCancelFinanceValidation(inscription));
+        return allInscriptions.filter((inscription) => canCancelFinanceValidation(inscription) || (
+            inscription.created_by === "president" &&
+            inscription.workflow_status === "completed" &&
+            !isFinanceRejected(inscription) &&
+            (inscription.montant_total_paye || 0) < getRequiredAmount(inscription)
+        ));
     }, [allInscriptions]);
 
     const filteredInscriptions = useMemo(() => {
@@ -369,7 +375,7 @@ export function PaymentValidation() {
                         <div>
                             <p className="text-sm text-text-secondary">Dossiers validés (partiels)</p>
                             <p className="text-2xl font-bold text-emerald-600">{dossiersValides.length}</p>
-                            <p className="text-xs text-text-secondary">Annulation, complément ou abandon du reliquat.</p>
+                            <p className="text-xs text-text-secondary">Complément ou abandon du reliquat. Annulation disponible avant la validation du secrétariat.</p>
                         </div>
                     </Card>
 
