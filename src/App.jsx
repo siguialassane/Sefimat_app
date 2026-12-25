@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { ThemeProvider, AuthProvider, DataProvider } from "@/contexts";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { Toaster, notify } from "@/components/ui/toast";
-import { AdminLayout, FinanceLayout, PresidentLayout, ScientifiqueLayout, ManagerLayout } from "@/components/layout";
+import { AdminLayout, FinanceLayout, PresidentLayout, ScientifiqueLayout, ManagerLayout, VisiteursLayout } from "@/components/layout";
 
 const CellReport = lazy(() => import("@/pages/CellReporting").then(m => ({ default: m.CellReport })));
 const ReportMonitor = lazy(() => import("@/pages/CellReporting").then(m => ({ default: m.ReportMonitor })));
@@ -48,6 +48,9 @@ const ManagerDashboard = lazy(() => import("@/pages/manager/ManagerDashboard").t
 const PresidentsManagement = lazy(() => import("@/pages/manager/PresidentsManagement").then((module) => ({ default: module.PresidentsManagement })));
 const PresidentDetails = lazy(() => import("@/pages/manager/PresidentDetails").then((module) => ({ default: module.PresidentDetails })));
 const ScanPhoto = lazy(() => import("@/pages/ScanPhoto").then((module) => ({ default: module.ScanPhoto })));
+const VisiteursDashboard = lazy(() => import("@/pages/visiteurs/VisiteursDashboard").then((module) => ({ default: module.VisiteursDashboard })));
+const VisiteurForm = lazy(() => import("@/pages/visiteurs/VisiteurForm").then((module) => ({ default: module.VisiteurForm })));
+const VisiteursList = lazy(() => import("@/pages/visiteurs/VisiteursList").then((module) => ({ default: module.VisiteursList })));
 
 function App() {
   useEffect(() => {
@@ -91,6 +94,14 @@ function App() {
                 <Route path="/compte/mot-de-passe" element={<ProtectedRoute allowedRoles={["manager", "manager_section", "secretaire", "financier", "scientifique", "president"]}><ChangePassword /></ProtectedRoute>} />
                 {/* Photo par téléphone : page publique, jeton à usage unique */}
                 <Route path="/scan/:token" element={<ScanPhoto />} />
+
+                {/* Espace Accueil Visiteurs (lien dédié) */}
+                <Route path="/visiteurs" element={<VisiteursLayout />}>
+                  <Route index element={<Navigate to="dashboard" replace />} />
+                  <Route path="dashboard" element={<VisiteursDashboard />} />
+                  <Route path="nouveau" element={<VisiteurForm />} />
+                  <Route path="liste" element={<VisiteursList />} />
+                </Route>
 
                 {/* President de Section Routes (Public - Lien unique) */}
                 <Route path="/president/:lienUnique" element={<PresidentLayout />}>
