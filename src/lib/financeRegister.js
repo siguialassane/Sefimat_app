@@ -16,26 +16,57 @@ async function fetchPages(client, table, columns) {
 }
 export async function loadFinanceRegister(client) {
   const [inscriptions, payments] = await Promise.all([
-    fetchPages(client, "inscriptions", "id,nom,prenom,reference_id,sexe,montant_valide,lieu_habitation,numero_parent"),
-    fetchPages(client, "paiements", "id,inscription_id,statut,date_reception,date_paiement,created_at,mode_paiement"),
+    fetchPages(client, "inscriptions", "id,nom,prenom,reference_id,sexe,montant_valide,montant_non_du,statut,statut_paiement,statut_workflow,lieu_habitation,numero_parent"),
+    fetchPages(client, "paiements", "id,inscription_id,statut,montant,date_reception,date_paiement,created_at,mode_paiement,motif_refus"),
   ]);
   return buildFinanceRows(inscriptions, payments);
 }
+
+function isInscriptionRejetee(inscription) {
+  return (
+    inscription?.statut === "rejete" ||
+    inscription?.statut_workflow === "finance_rejected" ||
+    inscription?.statut_paiement === "refuse"
+  );
+}
+
 export function buildFinanceRows(inscriptions, payments) {
   const byInscription = new Map();
   for (const payment of payments) {
+    // Exclure strictement les paiements refusés / en attente : seuls les paiements validés comptent.
     if (payment.statut !== "validé") continue;
     const group = byInscription.get(payment.inscription_id) || [];
     group.push(payment);
     byInscription.set(payment.inscription_id, group);
   }
-  return inscriptions.map(i => {
-    const paid = Number(getFinanceCollectedAmount(i)) || 0;
-    const accepted = byInscription.get(i.id) || [];
-    const dates = accepted.map(p => p.date_paiement || p.created_at || p.date_reception).filter(Boolean).sort();
-    const modes = [...new Set(accepted.map(p => MODES[p.mode_paiement] || p.mode_paiement).filter(Boolean))];
-    return [dates.length ? new Date(dates.at(-1)).toLocaleDateString("fr-FR", { timeZone: "Africa/Abidjan" }) : "", i.nom || "", i.prenom || "", i.reference_id || "", i.sexe === "homme" ? "Homme" : i.sexe === "femme" ? "Femme" : "", REFERENCE, paid, Math.max(0, REFERENCE - paid), modes.join(", "), paid >= REFERENCE ? "Soldé" : "Non soldé", i.lieu_habitation || "", i.numero_parent || "", ""];
-  });
+  // Exclure les dossiers dont le paiement ou l'inscription a été rejeté(e).
+  return inscriptions
+    .filter(i => !isInscriptionRejetee(i))
+    .map(i => {
+      const paid = Number(getFinanceCollectedAmount(i)) || 0;
+      const nonDu = Number(i.montant_non_du) || 0;
+      const accepted = byInscription.get(i.id) || [];
+      const dates = accepted.map(p => p.date_paiement || p.created_at || p.date_reception).filter(Boolean).sort();
+      const modes = [...new Set(accepted.map(p => MODES[p.mode_paiement] || p.mode_paiement).filter(Boolean))];
+      const reste = Math.max(0, REFERENCE - paid - nonDu);
+      const statutLabel = paid >= REFERENCE || (reste === 0 && nonDu > 0) ? "Soldé" : "Non soldé";
+      const observation = nonDu > 0 ? `Non dû : ${nonDu} FCFA` : "";
+      return [
+        dates.length ? new Date(dates.at(-1)).toLocaleDateString("fr-FR", { timeZone: "Africa/Abidjan" }) : "",
+        i.nom || "",
+        i.prenom || "",
+        i.reference_id || "",
+        i.sexe === "homme" ? "Homme" : i.sexe === "femme" ? "Femme" : "",
+        REFERENCE,
+        paid,
+        reste,
+        modes.join(", "),
+        statutLabel,
+        i.lieu_habitation || "",
+        i.numero_parent || "",
+        observation,
+      ];
+    });
 }
 export async function createFinanceWorkbook(rows) {
   const { default: ExcelJS } = await import("exceljs");
@@ -50,6 +81,23 @@ export async function createFinanceWorkbook(rows) {
   header.eachCell(cell => { cell.font = { bold: true }; cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2F0D9" } }; cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true }; cell.border = { bottom: { style: "thin" } }; });
   sheet.columns.forEach((column, index) => { column.width = [19,22,24,19,14,19,22,18,22,16,24,19,28][index]; });
   for (const values of rows) { const row = sheet.addRow(values); row.height = 22; row.eachCell({ includeEmpty: true }, (cell, col) => { cell.alignment = { vertical: "middle" }; if ([6, 8, 10].includes(col)) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2F0D9" } }; }); }
+  if (rows.length > 0) {
+    const lastDataRow = rows.length + 3;
+    const totalRow = sheet.addRow([
+      "TOTAL", "", "", `${rows.length} dossier(s)`, "",
+      { formula: `SUM(F4:F${lastDataRow})` },
+      { formula: `SUM(G4:G${lastDataRow})` },
+      { formula: `SUM(H4:H${lastDataRow})` },
+      "", "", "", "", "Paiements refusés exclus",
+    ]);
+    totalRow.height = 24;
+    totalRow.eachCell({ includeEmpty: true }, (cell, col) => {
+      cell.font = { bold: true };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFA9D18E" } };
+      cell.alignment = { vertical: "middle", horizontal: [6, 7, 8].includes(col) ? "right" : "left" };
+      cell.border = { top: { style: "thin" }, bottom: { style: "thin" } };
+    });
+  }
   sheet.autoFilter = { from: "A3", to: `M${Math.max(3, rows.length + 3)}` };
   [6, 7, 8].forEach(n => { sheet.getColumn(n).numFmt = '#,##0'; });
   return workbook.xlsx.writeBuffer();

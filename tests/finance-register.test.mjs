@@ -17,5 +17,21 @@ const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await createFinanceWorkboo
 assert.deepEqual(sheet.getRow(3).values.slice(1), FINANCE_HEADERS); assert.equal(sheet.getCell('D4').value,'ABC-001'); assert.equal(sheet.getCell('F4').value,5000); assert.equal(sheet.getCell('G4').value,5000); assert.equal(sheet.getCell('H4').value,0); assert.equal(sheet.getCell('J4').value,'Soldé'); assert.equal(sheet.getCell('M4').value,''); assert.equal(sheet.columnCount,13);
 const many = Array.from({length:1001},(_,n)=>({id:String(n),nom:'TEST',montant_valide:0})); data={inscriptions:many,paiements:[]}; assert.equal((await loadFinanceRegister(client)).length,1001);
 assert.throws(()=>buildFinanceRows(null, []));
+// Exclusion des dossiers rejetés et des paiements refusés
+const filteredRows = buildFinanceRows(
+  [
+    { id: 'ok', nom: 'VALIDE', montant_valide: 3000, statut: 'valide' },
+    { id: 'rej1', nom: 'REJETE1', montant_valide: 5000, statut: 'rejete' },
+    { id: 'rej2', nom: 'REJETE2', montant_valide: 5000, statut_workflow: 'finance_rejected' },
+    { id: 'rej3', nom: 'REJETE3', montant_valide: 5000, statut_paiement: 'refuse' },
+  ],
+  [
+    { id: 'p1', inscription_id: 'ok', statut: 'validé', mode_paiement: 'especes', date_paiement: '2026-12-01T12:00:00Z' },
+    { id: 'p2', inscription_id: 'ok', statut: 'refuse', mode_paiement: 'virement', date_paiement: '2026-12-02T12:00:00Z' },
+  ]
+);
+assert.equal(filteredRows.length, 1);
+assert.equal(filteredRows[0][1], 'VALIDE');
+assert.equal(filteredRows[0][8], 'Espèces');
 console.log('Montants obligatoires, export complet actualisé, pagination et fichier Excel : OK');
 

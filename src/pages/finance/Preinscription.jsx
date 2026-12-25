@@ -1,29 +1,45 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { UserPlus, Ticket, Copy, CheckCircle, RotateCcw } from "lucide-react";
+import { UserPlus, Ticket, Copy, CheckCircle, RotateCcw, AlertTriangle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth, useData } from "@/contexts";
 import { notify } from "@/components/ui/toast";
 import { REQUIRED_PAYMENT_AMOUNT } from "@/lib/finance";
 
 const MONTANT_REQUIS = REQUIRED_PAYMENT_AMOUNT;
+const normalizeText = (v) =>
+    String(v || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
 
 // Préinscription présentielle (cellule finance) : nom + prénom + montant
 // encaissé (> 0, dedans direct). Le trigger trigger_set_reference_id génère
 // le code SEFI- que le participant présente au secrétariat pour finaliser.
 export function Preinscription() {
     const { user } = useAuth();
-    const { refresh } = useData();
+    const { inscriptions, refresh } = useData();
     const [nom, setNom] = useState("");
     const [prenom, setPrenom] = useState("");
     const [montant, setMontant] = useState("");
     const [mode, setMode] = useState("especes");
     const [saving, setSaving] = useState(false);
     const [resultat, setResultat] = useState(null);
+
+    const doublons = useMemo(() => {
+        const n = normalizeText(nom);
+        const p = normalizeText(prenom);
+        if (n.length < 2 || p.length < 2) return [];
+        return (inscriptions || []).filter(
+            (i) => normalizeText(i.nom) === n && normalizeText(i.prenom) === p
+        );
+    }, [inscriptions, nom, prenom]);
 
     const handleSubmit = async (e) => {
         e?.preventDefault();
@@ -42,46 +58,39 @@ export function Preinscription() {
             notify.warning(`Le montant ne peut pas dépasser ${MONTANT_REQUIS.toLocaleString("fr-FR")} FCFA.`, { title: "Montant invalide" });
             return;
         }
+        if (doublons.length > 0) {
+            const codes = doublons.map((d) => `${d.reference_id || "?"} (${d.montant_total_paye || 0} F)`).join(", ");
+            const ok = window.confirm(
+                `Un dossier au même nom existe déjà : ${codes}.\nConfirmez-vous qu'il s'agit bien d'un homonyme et non d'un doublon ?`
+            );
+            if (!ok) return;
+        }
+        if (value < 500) {
+            const ok = window.confirm(
+                `Le montant saisi est très faible (${value} FCFA).\nConfirmez-vous qu'il ne s'agit pas d'une erreur de saisie ?`
+            );
+            if (!ok) return;
+        }
         setSaving(true);
         try {
-            const now = new Date().toISOString();
-            const { data: inscription, error } = await supabase
-                .from("inscriptions")
-                .insert({
-                    nom: nomClean,
-                    prenom: prenomClean,
-                    type_inscription: "presentielle",
-                    created_by: "finance",
-                    admin_id: user?.id || null,
-                    statut: "en_attente",
-                    statut_paiement: value >= MONTANT_REQUIS ? "soldé" : "partiel",
-                    montant_total_paye: value,
-                    montant_requis: MONTANT_REQUIS,
-                    dossier_complet: false,
-                })
-                .select("id, reference_id")
-                .single();
-            if (error) throw error;
-
-            const { error: paiementError } = await supabase.from("paiements").insert({
-                inscription_id: inscription.id,
-                montant: value,
-                mode_paiement: mode,
-                statut: "validé",
-                cree_par: user?.id || null,
-                recu_par: user?.id || null,
-                date_reception: now,
-                type_paiement: "inscription",
-                valide_par: user?.id || null,
+            // Création atomique inscription + paiement dans une seule transaction SQL
+            const { data, error } = await supabase.rpc("creer_preinscription_finance", {
+                p_nom: nomClean,
+                p_prenom: prenomClean,
+                p_montant: value,
+                p_mode: mode,
+                p_actor: user?.id || null,
             });
-            if (paiementError) throw paiementError;
+            if (error) throw error;
+            const created = Array.isArray(data) ? data[0] : data;
+            if (!created?.reference_id) throw new Error("Code de préinscription non retourné par le serveur.");
 
             await refresh();
-            setResultat({ code: inscription.reference_id, nom: nomClean, prenom: prenomClean, montant: value });
+            setResultat({ code: created.reference_id, nom: nomClean, prenom: prenomClean, montant: value });
             setNom("");
             setPrenom("");
             setMontant("");
-            notify.success(`Préinscription ${inscription.reference_id} créée — argent en caisse.`, { title: "Code généré" });
+            notify.success(`Préinscription ${created.reference_id} créée — argent en caisse.`, { title: "Code généré" });
         } catch (err) {
             console.error("Erreur préinscription:", err);
             notify.error(err.message || "Création impossible", { title: "Erreur" });
@@ -153,6 +162,17 @@ export function Preinscription() {
                                     <Input id="pre-prenom" value={prenom} onChange={(e) => setPrenom(e.target.value)} placeholder="Prénom du participant" />
                                 </div>
                             </div>
+                            {doublons.length > 0 && (
+                                <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-700 p-3 text-sm text-amber-800 dark:text-amber-200">
+                                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                                    <div>
+                                        <p className="font-semibold">Dossier existant détecté au même nom :</p>
+                                        <p className="text-xs mt-0.5">
+                                            {doublons.map((d) => `${d.reference_id || "Sans code"} (${d.statut}, ${d.montant_total_paye || 0} FCFA)`).join(" • ")}
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div className="flex flex-col gap-1.5">
                                     <Label htmlFor="pre-montant">Montant encaissé (FCFA) *</Label>

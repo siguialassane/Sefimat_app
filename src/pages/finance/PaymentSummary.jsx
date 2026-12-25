@@ -5,17 +5,20 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import {
     Search,
     Download,
     DollarSign,
     FileSpreadsheet,
+    FileText,
     RefreshCw,
 } from "lucide-react";
 import { useData } from "@/contexts";
 import { notify } from "@/components/ui/toast";
 import { supabase } from "@/lib/supabase";
 import { loadFinanceRegister, createFinanceWorkbook } from "@/lib/financeRegister";
+import { exportFinanceStatsExcel, exportFinanceStatsPdf } from "@/lib/financeStatsReport";
 import {
     getFinanceCollectedAmount,
     getFinanceStatusKey,
@@ -26,9 +29,11 @@ import {
 } from "@/lib/finance";
 
 export function PaymentSummary() {
-    const { inscriptions, chefsQuartier, loading, refresh } = useData();
+    const { inscriptions, paiements, chefsQuartier, loading, refresh } = useData();
 
     const [exportingRegister, setExportingRegister] = useState(false);
+    const [exportingStatsExcel, setExportingStatsExcel] = useState(false);
+    const [exportingStatsPdf, setExportingStatsPdf] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
     const [filters, setFilters] = useState({
         statut_paiement: "",
@@ -60,6 +65,32 @@ export function PaymentSummary() {
             return matchesSearch && matchesStatut && matchesChef;
         });
     }, [inscriptions, searchTerm, filters]);
+
+    const pagination = usePagination(filteredInscriptions, 15);
+
+    const handleExportStatsExcel = async () => {
+        setExportingStatsExcel(true);
+        try {
+            await exportFinanceStatsExcel({ inscriptions, paiements, chefsQuartier });
+            notify.success("Rapport statistique Excel téléchargé.", { title: "Export réussi" });
+        } catch (error) {
+            notify.error(error.message || "Veuillez réessayer.", { title: "Export impossible" });
+        } finally {
+            setExportingStatsExcel(false);
+        }
+    };
+
+    const handleExportStatsPdf = async () => {
+        setExportingStatsPdf(true);
+        try {
+            await exportFinanceStatsPdf({ inscriptions, paiements, chefsQuartier });
+            notify.success("Rapport statistique PDF téléchargé.", { title: "Export réussi" });
+        } catch (error) {
+            notify.error(error.message || "Veuillez réessayer.", { title: "Export impossible" });
+        } finally {
+            setExportingStatsPdf(false);
+        }
+    };
 
     const exportRegister = async () => {
         setExportingRegister(true);
@@ -136,7 +167,7 @@ export function PaymentSummary() {
                         Vue d'ensemble des montants, validés ou encore en attente
                     </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-end gap-2">
                     <Button
                         variant="outline"
                         className="gap-2"
@@ -152,6 +183,14 @@ export function PaymentSummary() {
                     <Button className="gap-2" onClick={exportRegister} disabled={exportingRegister}>
                         <Download className="h-4 w-4" />
                         {exportingRegister ? "Préparation…" : "Télécharger le registre Excel complet"}
+                    </Button>
+                    <Button variant="outline" className="gap-2" onClick={handleExportStatsExcel} disabled={exportingStatsExcel || !inscriptions.length}>
+                        <FileSpreadsheet className="h-4 w-4" />
+                        {exportingStatsExcel ? "Export…" : "Rapport stats Excel"}
+                    </Button>
+                    <Button variant="outline" className="gap-2" onClick={handleExportStatsPdf} disabled={exportingStatsPdf || !inscriptions.length}>
+                        <FileText className="h-4 w-4" />
+                        {exportingStatsPdf ? "Export…" : "Rapport stats PDF"}
                     </Button>
                     <Button variant="outline" className="gap-2" onClick={exportToCSV}>
                         <Download className="h-4 w-4" />
@@ -302,7 +341,7 @@ export function PaymentSummary() {
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-border-light dark:divide-border-dark">
-                                            {filteredInscriptions.map((inscription) => {
+                                            {pagination.pageItems.map((inscription) => {
                                                 const statusMeta = getFinanceStatusMeta(inscription);
                                                 return (
                                                     <tr
@@ -319,6 +358,7 @@ export function PaymentSummary() {
                                                                         <img
                                                                             src={inscription.photo_url}
                                                                             alt={inscription.nom}
+                                                                            loading="lazy"
                                                                             className="h-full w-full object-cover"
                                                                         />
                                                                     ) : (
@@ -359,14 +399,26 @@ export function PaymentSummary() {
                                     </table>
                                 </div>
 
-                                <div className="bg-surface-light dark:bg-surface-dark px-4 py-3 flex items-center justify-between border-t border-border-light dark:border-border-dark">
-                                    <p className="text-sm text-text-secondary">
-                                        <span className="font-medium text-text-main dark:text-white">
-                                            {filteredInscriptions.length}
-                                        </span>{" "}
-                                        résultats
-                                    </p>
-                                </div>
+                                {pagination.totalPages > 1 ? (
+                                    <TablePagination
+                                        page={pagination.page}
+                                        totalPages={pagination.totalPages}
+                                        totalItems={pagination.totalItems}
+                                        startIndex={pagination.startIndex}
+                                        endIndex={pagination.endIndex}
+                                        onPageChange={pagination.setPage}
+                                        className="bg-surface-light dark:bg-surface-dark"
+                                    />
+                                ) : (
+                                    <div className="bg-surface-light dark:bg-surface-dark px-4 py-3 flex items-center justify-between border-t border-border-light dark:border-border-dark">
+                                        <p className="text-sm text-text-secondary">
+                                            <span className="font-medium text-text-main dark:text-white">
+                                                {filteredInscriptions.length}
+                                            </span>{" "}
+                                            résultats
+                                        </p>
+                                    </div>
+                                )}
                             </>
                         )}
                     </Card>
