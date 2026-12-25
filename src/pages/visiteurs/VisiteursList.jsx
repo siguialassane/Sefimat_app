@@ -29,10 +29,13 @@ function formatDateTime(iso) {
 
 function formatDuree(entree, sortie) {
     if (!entree || !sortie) return "—";
-    const mins = Math.max(0, Math.round((new Date(sortie) - new Date(entree)) / 60000));
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
-    return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m} min`;
+    const totalSec = Math.max(0, Math.floor((new Date(sortie) - new Date(entree)) / 1000));
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if (h > 0) return `${h}h ${String(m).padStart(2, "0")} min`;
+    if (m === 0) return `${s} s`;
+    return s > 0 ? `${m} min ${String(s).padStart(2, "0")} s` : `${m} min`;
 }
 
 export function VisiteursList() {
