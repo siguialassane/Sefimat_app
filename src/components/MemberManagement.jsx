@@ -35,7 +35,7 @@ export function MemberManagement({ guests = false }) {
             ? "https://sefimat-app.vercel.app" : window.location.origin);
     const registrationLink = `${siteOrigin.replace(/\/$/, "")}${registrationPath}`;
 
-    const load = useCallback(async () => {
+    const load = useCallback(async (forceSigned = false) => {
         let rows;
         try { rows = await fetchAllMembers(memberClient, "*", table); }
         catch (error) { notify.error(error.message, { title: "Chargement impossible" }); return; }
@@ -46,22 +46,61 @@ export function MemberManagement({ guests = false }) {
             catch { return ""; }
         });
         const validPaths = paths.filter(Boolean);
-        const { data: signedPhotos, error: photoError } = validPaths.length
-            ? await memberClient.storage.from(bucket).createSignedUrls(validPaths, 3600)
-            : { data: [] };
-        if (photoError) notify.error("Les photos n'ont pas pu être chargées.");
-        const signedByPath = new Map((signedPhotos || []).map((photo) => [photo.path, photo.signedUrl]));
+
+        // Réutiliser les URLs signées en cache (12 h) pour éviter de casser le cache navigateur à chaque chargement
+        const cacheKey = `sefimap-signed-urls-${bucket}`;
+        let cachedMap = {};
+        if (!forceSigned) {
+            try {
+                const raw = sessionStorage.getItem(cacheKey);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed?.expiresAt && parsed.expiresAt > Date.now() && parsed.urls) {
+                        cachedMap = parsed.urls;
+                    }
+                }
+            } catch { /* ignore */ }
+        }
+        const missingPaths = validPaths.filter((p) => !cachedMap[p]);
+        const signedByPath = new Map(Object.entries(cachedMap));
+
+        if (missingPaths.length > 0) {
+            const { data: signedPhotos, error: photoError } = await memberClient.storage
+                .from(bucket)
+                .createSignedUrls(missingPaths, 86400);
+            if (photoError) notify.error("Les photos n'ont pas pu être chargées.");
+            for (const photo of signedPhotos || []) {
+                if (photo?.path && photo?.signedUrl) {
+                    signedByPath.set(photo.path, photo.signedUrl);
+                }
+            }
+            try {
+                sessionStorage.setItem(cacheKey, JSON.stringify({
+                    expiresAt: Date.now() + 12 * 60 * 60 * 1000,
+                    urls: Object.fromEntries(signedByPath),
+                }));
+            } catch { /* quota */ }
+        }
+
         const membersWithPhotos = rows.map((item, index) => ({ ...item, photo_path: paths[index], photo_url: signedByPath.get(paths[index]) || "" }));
         setMembers(membersWithPhotos);
         setSelected((old) => membersWithPhotos.find((item) => item.id === old?.id) || membersWithPhotos[0] || null);
     }, [table, bucket, guests]);
 
     useEffect(() => {
-        const initialLoad = setTimeout(load, 0);
+        const initialLoad = setTimeout(() => load(false), 0);
+        let debounceTimer = null;
         const channel = memberClient.channel(table)
-            .on("postgres_changes", { event: "*", schema: "public", table }, () => { load(); })
+            .on("postgres_changes", { event: "*", schema: "public", table }, () => {
+                if (debounceTimer) clearTimeout(debounceTimer);
+                debounceTimer = setTimeout(() => load(false), 1200);
+            })
             .subscribe();
-        return () => { clearTimeout(initialLoad); memberClient.removeChannel(channel); };
+        return () => {
+            clearTimeout(initialLoad);
+            if (debounceTimer) clearTimeout(debounceTimer);
+            memberClient.removeChannel(channel);
+        };
     }, [load, table]);
 
     const remove = async (member) => {

@@ -13,6 +13,13 @@ window.addEventListener('vite:preloadError', (event) => {
   window.location.reload()
 })
 
+// Cache disque persistant (Service Worker) pour éviter de retélécharger les photos Supabase
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw-photos.js').catch(() => {})
+  })
+}
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />

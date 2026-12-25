@@ -12,6 +12,37 @@ import { isInSecretariatScope } from '../lib/secretariat';
 import { isExcluScientifique } from '../lib/scientifique';
 import { DataContext } from './data-context';
 
+const DATA_CACHE_KEY = 'sefimap-data-cache-v1';
+const DATA_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes
+
+function readDataCache() {
+  try {
+    const raw = sessionStorage.getItem(DATA_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.savedAt || Date.now() - parsed.savedAt > DATA_CACHE_TTL_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeDataCache(payload) {
+  try {
+    sessionStorage.setItem(DATA_CACHE_KEY, JSON.stringify({ ...payload, savedAt: Date.now() }));
+  } catch {
+    // quota dépassé : ignorer silencieusement
+  }
+}
+
+function clearDataCache() {
+  try {
+    sessionStorage.removeItem(DATA_CACHE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 async function fetchAllInscriptions() {
   const rows = [];
   const pageSize = 1000;
@@ -123,12 +154,53 @@ export function DataProvider({ children }) {
 
   const mountedRef = useRef(true);
   const pollingRef = useRef(null);
-  const realtimeTimerRef = useRef(null);
   const isLoadingRef = useRef(false);
   const reloadQueuedRef = useRef(false);
   const refDataRef = useRef({ chefs: [], classes: [], notes: [] });
+  const liveDataRef = useRef({ inscriptions: [], paiements: [] });
 
-  const loadAll = useCallback(async function load(silent = false) {
+  const applyHydratedState = useCallback((rawInscriptions, rawPaiements, rawNotes, nextChefs, nextClasses, nextDortoirs, nextConfig, nextSeuils) => {
+    refDataRef.current = { chefs: nextChefs, classes: nextClasses, notes: rawNotes };
+    const { nextInscriptions, nextPaiements, nextNotes } = hydrateRelations(
+      rawInscriptions,
+      rawPaiements,
+      rawNotes,
+      nextChefs,
+      nextClasses
+    );
+    liveDataRef.current = { inscriptions: nextInscriptions, paiements: nextPaiements };
+    setInscriptions(nextInscriptions);
+    setPaiements(nextPaiements);
+    if (nextDortoirs) setDortoirs(nextDortoirs);
+    setClasses(nextClasses);
+    setChefsQuartier(nextChefs);
+    setNotesExamens(nextNotes);
+    if (nextConfig) setConfigCapaciteClasses(nextConfig);
+    if (nextSeuils) setConfigSeuilsNiveaux(nextSeuils);
+    setStats(buildStats(nextInscriptions, nextPaiements));
+  }, []);
+
+  const loadAll = useCallback(async function load(silent = false, forceNetwork = false) {
+    if (!forceNetwork && !silent) {
+      const cached = readDataCache();
+      if (cached?.inscriptions) {
+        applyHydratedState(
+          cached.inscriptions,
+          cached.paiements || [],
+          cached.notes || [],
+          cached.chefs || [],
+          cached.classes || [],
+          cached.dortoirs || [],
+          cached.config || [],
+          cached.seuils || []
+        );
+        setLastUpdate(new Date(cached.savedAt));
+        setLoading(false);
+        setError(null);
+        return;
+      }
+    }
+
     if (isLoadingRef.current) {
       reloadQueuedRef.current = true;
       return;
@@ -176,24 +248,26 @@ export function DataProvider({ children }) {
       const nextConfig = configCapaciteRes.error ? [] : (configCapaciteRes.data || []);
       const nextSeuils = configSeuilsRes.error ? [] : (configSeuilsRes.data || []);
 
-      refDataRef.current = { chefs: nextChefs, classes: nextClasses, notes: rawNotes };
-      const { nextInscriptions, nextPaiements, nextNotes } = hydrateRelations(
+      applyHydratedState(
         rawInscriptions,
         rawPaiements,
         rawNotes,
         nextChefs,
-        nextClasses
+        nextClasses,
+        nextDortoirs,
+        nextConfig,
+        nextSeuils
       );
-
-      setInscriptions(nextInscriptions);
-      setPaiements(nextPaiements);
-      setDortoirs(nextDortoirs);
-      setClasses(nextClasses);
-      setChefsQuartier(nextChefs);
-      setNotesExamens(nextNotes);
-      setConfigCapaciteClasses(nextConfig);
-      setConfigSeuilsNiveaux(nextSeuils);
-      setStats(buildStats(nextInscriptions, nextPaiements));
+      writeDataCache({
+        inscriptions: rawInscriptions,
+        paiements: rawPaiements,
+        notes: rawNotes,
+        chefs: nextChefs,
+        classes: nextClasses,
+        dortoirs: nextDortoirs,
+        config: nextConfig,
+        seuils: nextSeuils,
+      });
       setLastUpdate(new Date());
       setError(null);
 
@@ -206,62 +280,70 @@ export function DataProvider({ children }) {
       isLoadingRef.current = false;
       if (mountedRef.current && reloadQueuedRef.current) {
         reloadQueuedRef.current = false;
-        await load(true);
+        await load(true, true);
       }
     }
+  }, [applyHydratedState]);
+
+  // Applique les événements Realtime directement en mémoire (0 octet d'egress API !)
+  const applyRealtimeInscription = useCallback((eventType, row) => {
+    if (!row?.id) return;
+    const chefById = new Map(refDataRef.current.chefs.map(c => [c.id, c]));
+    const hydratedRow = {
+      ...row,
+      chef_quartier: row.chef_quartier_id ? (chefById.get(row.chef_quartier_id) ?? null) : null,
+    };
+    const prevInscr = liveDataRef.current.inscriptions;
+    let nextInscr;
+    if (eventType === 'DELETE') {
+      nextInscr = prevInscr.filter(i => i?.id !== row.id);
+    } else if (prevInscr.some(i => i?.id === row.id)) {
+      nextInscr = prevInscr.map(i => (i?.id === row.id ? { ...i, ...hydratedRow } : i));
+    } else {
+      nextInscr = [hydratedRow, ...prevInscr];
+    }
+    const inscById = new Map(nextInscr.map(i => [i.id, i]));
+    const nextPaiements = liveDataRef.current.paiements.map(p => ({
+      ...p,
+      inscription: p.inscription_id ? (inscById.get(p.inscription_id) ?? p.inscription ?? null) : null,
+    }));
+    const classeById = new Map(refDataRef.current.classes.map(c => [c.id, c]));
+    const nextNotes = refDataRef.current.notes.map(n => ({
+      ...n,
+      inscription: n.inscription_id ? (inscById.get(n.inscription_id) ?? null) : null,
+      classe: n.classe_id ? (classeById.get(n.classe_id) ?? null) : null,
+    }));
+    liveDataRef.current = { inscriptions: nextInscr, paiements: nextPaiements };
+    setInscriptions(nextInscr);
+    setPaiements(nextPaiements);
+    setNotesExamens(nextNotes);
+    setStats(buildStats(nextInscr, nextPaiements));
+    setLastUpdate(new Date());
+    clearDataCache();
   }, []);
 
-  // Rechargement ciblé pour les événements Realtime (évite de recharger les 5 tables statiques)
-  const reloadDynamic = useCallback(async () => {
-    if (isLoadingRef.current || !mountedRef.current) {
-      reloadQueuedRef.current = true;
-      return;
+  const applyRealtimePaiement = useCallback((eventType, row) => {
+    if (!row?.id) return;
+    const inscById = new Map(liveDataRef.current.inscriptions.map(i => [i.id, i]));
+    const hydratedRow = {
+      ...row,
+      inscription: row.inscription_id ? (inscById.get(row.inscription_id) ?? null) : null,
+    };
+    const prevPaiem = liveDataRef.current.paiements;
+    let nextPaiem;
+    if (eventType === 'DELETE') {
+      nextPaiem = prevPaiem.filter(p => p?.id !== row.id);
+    } else if (prevPaiem.some(p => p?.id === row.id)) {
+      nextPaiem = prevPaiem.map(p => (p?.id === row.id ? { ...p, ...hydratedRow } : p));
+    } else {
+      nextPaiem = [hydratedRow, ...prevPaiem];
     }
-    isLoadingRef.current = true;
-    try {
-      const [inscriptionsRes, paiementsRes] = await Promise.all([
-        fetchAllInscriptions(),
-        supabase.from('paiements').select('*').order('created_at', { ascending: false }),
-      ]);
-      if (!mountedRef.current) return;
-      if (inscriptionsRes.error) throw inscriptionsRes.error;
-
-      const rawInscriptions = inscriptionsRes.data || [];
-      const rawPaiements = paiementsRes.error ? [] : (paiementsRes.data || []);
-      const { chefs, classes: cachedClasses, notes } = refDataRef.current;
-
-      const { nextInscriptions, nextPaiements, nextNotes } = hydrateRelations(
-        rawInscriptions,
-        rawPaiements,
-        notes,
-        chefs,
-        cachedClasses
-      );
-
-      setInscriptions(nextInscriptions);
-      setPaiements(nextPaiements);
-      setNotesExamens(nextNotes);
-      setStats(buildStats(nextInscriptions, nextPaiements));
-      setLastUpdate(new Date());
-      setError(null);
-    } catch (err) {
-      console.error('DataContext: Erreur synchro:', err?.message || err);
-    } finally {
-      isLoadingRef.current = false;
-      if (mountedRef.current && reloadQueuedRef.current) {
-        reloadQueuedRef.current = false;
-        loadAll(true);
-      }
-    }
-  }, [loadAll]);
-
-  const scheduleRealtimeSync = useCallback(() => {
-    if (realtimeTimerRef.current) clearTimeout(realtimeTimerRef.current);
-    realtimeTimerRef.current = setTimeout(() => {
-      realtimeTimerRef.current = null;
-      if (mountedRef.current) reloadDynamic();
-    }, 800);
-  }, [reloadDynamic]);
+    liveDataRef.current = { ...liveDataRef.current, paiements: nextPaiem };
+    setPaiements(nextPaiem);
+    setStats(buildStats(liveDataRef.current.inscriptions, nextPaiem));
+    setLastUpdate(new Date());
+    clearDataCache();
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -272,6 +354,8 @@ export function DataProvider({ children }) {
         clearInterval(pollingRef.current);
         pollingRef.current = null;
       }
+      clearDataCache();
+      liveDataRef.current = { inscriptions: [], paiements: [] };
       setInscriptions([]);
       setPaiements([]);
       setDortoirs([]);
@@ -292,18 +376,14 @@ export function DataProvider({ children }) {
 
     pollingRef.current = setInterval(() => {
       if (mountedRef.current && document.visibilityState === 'visible') {
-        loadAll(true);
+        loadAll(true, true);
       }
-    }, 5 * 60 * 1000);
+    }, 15 * 60 * 1000);
 
     return () => {
       if (pollingRef.current) {
         clearInterval(pollingRef.current);
         pollingRef.current = null;
-      }
-      if (realtimeTimerRef.current) {
-        clearTimeout(realtimeTimerRef.current);
-        realtimeTimerRef.current = null;
       }
     };
   }, [isAuthenticated, loadAll]);
@@ -320,7 +400,8 @@ export function DataProvider({ children }) {
 
   const refresh = useCallback(async () => {
     console.log('DataContext: Rafraîchissement manuel');
-    await loadAll(false);
+    clearDataCache();
+    await loadAll(false, true);
   }, [loadAll]);
 
   const statsScientifique = useMemo(() => {
@@ -394,41 +475,66 @@ export function DataProvider({ children }) {
 
   // Fonctions “locales” utilisées par certaines pages pour mise à jour instantanée UI
   const updateInscriptionLocal = useCallback((id, updates) => {
-    setInscriptions(prev => prev.map(i => (i?.id === id ? { ...i, ...updates } : i)));
+    clearDataCache();
+    setInscriptions(prev => {
+      const next = prev.map(i => (i?.id === id ? { ...i, ...updates } : i));
+      liveDataRef.current = { ...liveDataRef.current, inscriptions: next };
+      return next;
+    });
   }, []);
 
   const deleteInscriptionLocal = useCallback((id) => {
-    setInscriptions(prev => prev.filter(i => i?.id !== id));
+    clearDataCache();
+    setInscriptions(prev => {
+      const next = prev.filter(i => i?.id !== id);
+      liveDataRef.current = { ...liveDataRef.current, inscriptions: next };
+      return next;
+    });
   }, []);
 
   const updatePaiementLocal = useCallback((id, updates) => {
-    setPaiements(prev => prev.map(p => (p?.id === id ? { ...p, ...updates } : p)));
+    clearDataCache();
+    setPaiements(prev => {
+      const next = prev.map(p => (p?.id === id ? { ...p, ...updates } : p));
+      liveDataRef.current = { ...liveDataRef.current, paiements: next };
+      return next;
+    });
   }, []);
 
   const updateNoteLocal = useCallback((id, updates) => {
-    setNotesExamens(prev => prev.map(n => (n?.id === id ? { ...n, ...updates } : n)));
+    clearDataCache();
+    setNotesExamens(prev => {
+      const next = prev.map(n => (n?.id === id ? { ...n, ...updates } : n));
+      refDataRef.current = { ...refDataRef.current, notes: next };
+      return next;
+    });
   }, []);
 
   const addInscriptionLocal = useCallback((inscription) => {
     if (!inscription) return;
+    clearDataCache();
     setInscriptions(prev => {
-      const next = Array.isArray(prev) ? prev : [];
-      const exists = next.some(i => i?.id === inscription?.id);
-      return exists ? next.map(i => (i?.id === inscription?.id ? { ...i, ...inscription } : i)) : [inscription, ...next];
+      const base = Array.isArray(prev) ? prev : [];
+      const exists = base.some(i => i?.id === inscription?.id);
+      const next = exists ? base.map(i => (i?.id === inscription?.id ? { ...i, ...inscription } : i)) : [inscription, ...base];
+      liveDataRef.current = { ...liveDataRef.current, inscriptions: next };
+      return next;
     });
   }, []);
 
   const addPaiementLocal = useCallback((paiement) => {
     if (!paiement) return;
+    clearDataCache();
     setPaiements(prev => {
-      const next = Array.isArray(prev) ? prev : [];
-      const exists = next.some(p => p?.id === paiement?.id);
-      return exists ? next.map(p => (p?.id === paiement?.id ? { ...p, ...paiement } : p)) : [paiement, ...next];
+      const base = Array.isArray(prev) ? prev : [];
+      const exists = base.some(p => p?.id === paiement?.id);
+      const next = exists ? base.map(p => (p?.id === paiement?.id ? { ...p, ...paiement } : p)) : [paiement, ...base];
+      liveDataRef.current = { ...liveDataRef.current, paiements: next };
+      return next;
     });
   }, []);
 
-  // Temps réel caisse : un versement président arrive -> état local + event
-  // pour le toast finance. Le polling reste en fallback.
+  // Temps réel caisse & dossiers : applique directement les payloads en mémoire (0 egress réseau).
   useEffect(() => {
     if (!isAuthenticated) return;
     const channel = supabase
@@ -438,50 +544,67 @@ export function DataProvider({ children }) {
         { event: "INSERT", schema: "public", table: "paiements" },
         (payload) => {
           const row = payload?.new;
-          if (row) addPaiementLocal(row);
+          if (row) applyRealtimePaiement("INSERT", row);
           if (row?.statut === "attente") {
             setCaisseEvent({ versement: row, at: Date.now() });
           }
-          scheduleRealtimeSync();
         }
       )
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "paiements" },
         (payload) => {
-          if (payload?.new?.id) updatePaiementLocal(payload.new.id, payload.new);
-          scheduleRealtimeSync();
+          if (payload?.new?.id) applyRealtimePaiement("UPDATE", payload.new);
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "inscriptions" },
+        (payload) => {
+          if (payload?.new?.id) applyRealtimeInscription("INSERT", payload.new);
         }
       )
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "inscriptions" },
-        () => {
-          scheduleRealtimeSync();
+        (payload) => {
+          if (payload?.new?.id) applyRealtimeInscription("UPDATE", payload.new);
         }
       )
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "inscriptions" }, () => scheduleRealtimeSync())
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "inscriptions" },
+        (payload) => {
+          if (payload?.old?.id) applyRealtimeInscription("DELETE", payload.old);
+        }
+      )
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [isAuthenticated, scheduleRealtimeSync, addPaiementLocal, updatePaiementLocal]);
+  }, [isAuthenticated, applyRealtimeInscription, applyRealtimePaiement]);
 
   const addClasseLocal = useCallback((classe) => {
     if (!classe) return;
+    clearDataCache();
     setClasses(prev => {
-      const next = Array.isArray(prev) ? prev : [];
-      const exists = next.some(c => c?.id === classe?.id);
-      return exists ? next.map(c => (c?.id === classe?.id ? { ...c, ...classe } : c)) : [...next, classe];
+      const base = Array.isArray(prev) ? prev : [];
+      const exists = base.some(c => c?.id === classe?.id);
+      const next = exists ? base.map(c => (c?.id === classe?.id ? { ...c, ...classe } : c)) : [...base, classe];
+      refDataRef.current = { ...refDataRef.current, classes: next };
+      return next;
     });
   }, []);
 
   const addNoteLocal = useCallback((note) => {
     if (!note) return;
+    clearDataCache();
     setNotesExamens(prev => {
-      const next = Array.isArray(prev) ? prev : [];
-      const exists = next.some(n => n?.id === note?.id);
-      return exists ? next.map(n => (n?.id === note?.id ? { ...n, ...note } : n)) : [...next, note];
+      const base = Array.isArray(prev) ? prev : [];
+      const exists = base.some(n => n?.id === note?.id);
+      const next = exists ? base.map(n => (n?.id === note?.id ? { ...n, ...note } : n)) : [...base, note];
+      refDataRef.current = { ...refDataRef.current, notes: next };
+      return next;
     });
   }, []);
 

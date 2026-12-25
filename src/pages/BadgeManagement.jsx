@@ -573,6 +573,8 @@ function ParticipantBadgeManagement() {
                                                             <img
                                                                 src={participant.photo_url}
                                                                 alt={participant.nom}
+                                                                loading="lazy"
+                                                                decoding="async"
                                                                 className="w-full h-full object-cover"
                                                             />
                                                         ) : (
