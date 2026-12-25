@@ -5,6 +5,7 @@ import { useData } from "@/contexts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import { isInSecretariatScope } from "@/lib/secretariat";
 
 export function PepiniereList() {
@@ -16,6 +17,7 @@ export function PepiniereList() {
         .filter((row) => row.est_pepiniere === true && isInSecretariatScope(row))
         .filter((row) => `${row.nom || ""} ${row.prenom || ""} ${row.reference_id || ""}`
             .toLowerCase().includes(search.toLowerCase())), [inscriptions, search]);
+    const pagination = usePagination(pepinieres, 15);
 
     return (
         <div className="p-4 md:p-8 max-w-7xl mx-auto w-full space-y-6">
@@ -48,6 +50,7 @@ export function PepiniereList() {
                         <p className="text-sm text-text-secondary mt-1">Les participants marqués « Pépinière » apparaîtront ici.</p>
                     </div>
                 ) : (
+                    <>
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm">
                             <thead className="bg-gray-50 dark:bg-gray-800/50 border-b border-border-light dark:border-border-dark">
@@ -58,9 +61,9 @@ export function PepiniereList() {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-border-light dark:divide-border-dark">
-                                {pepinieres.map((row) => (
+                                {pagination.pageItems.map((row) => (
                                     <tr key={row.id} className="hover:bg-gray-50 dark:hover:bg-white/5">
-                                        <td className="p-4"><div className="flex items-center gap-3 min-w-[180px]"><div className="h-10 w-10 rounded-full overflow-hidden shrink-0 bg-gray-200 dark:bg-gray-700 flex items-center justify-center">{row.photo_url ? <img src={row.photo_url} alt={`Photo de ${row.nom} ${row.prenom}`} className="w-full h-full object-cover" /> : <span className="text-text-secondary font-bold">{row.nom?.charAt(0) || "?"}</span>}</div><span className="font-semibold text-text-main dark:text-white">{row.nom} {row.prenom}</span></div></td>
+                                        <td className="p-4"><div className="flex items-center gap-3 min-w-[180px]"><div className="h-10 w-10 rounded-full overflow-hidden shrink-0 bg-gray-200 dark:bg-gray-700 flex items-center justify-center">{row.photo_url ? <img src={row.photo_url} alt={`Photo de ${row.nom} ${row.prenom}`} loading="lazy" className="w-full h-full object-cover" /> : <span className="text-text-secondary font-bold">{row.nom?.charAt(0) || "?"}</span>}</div><span className="font-semibold text-text-main dark:text-white">{row.nom} {row.prenom}</span></div></td>
                                         <td className="p-4 font-mono text-primary">{row.reference_id || "—"}</td>
                                         <td className="p-4">{row.age ? `${row.age} ans` : "—"}</td>
                                         <td className="p-4">{row.sexe || "—"}</td>
@@ -72,6 +75,15 @@ export function PepiniereList() {
                             </tbody>
                         </table>
                     </div>
+                    <TablePagination
+                        page={pagination.page}
+                        totalPages={pagination.totalPages}
+                        totalItems={pagination.totalItems}
+                        startIndex={pagination.startIndex}
+                        endIndex={pagination.endIndex}
+                        onPageChange={pagination.setPage}
+                    />
+                    </>
                 )}
             </Card>
         </div>

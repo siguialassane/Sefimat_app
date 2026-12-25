@@ -6,6 +6,7 @@ import { useData } from "@/contexts";
 import { PaymentModal } from "./components";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import { notify } from "@/components/ui/toast";
 import {
     getFinanceBadgeClasses,
@@ -129,6 +130,8 @@ export function PaymentList() {
             minute: "2-digit",
         });
     };
+
+    const pagination = usePagination(filteredVersements, 15);
 
     const openDossier = (versement) => {
         const inscription = inscriptionById.get(versement.inscription_id);
@@ -311,7 +314,7 @@ export function PaymentList() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-border-light dark:divide-border-dark">
-                                    {filteredVersements.map((versement) => {
+                                    {pagination.pageItems.map((versement) => {
                                         const inscription = inscriptionById.get(versement.inscription_id);
                                         const meta = getVersementStatusMeta(versement);
                                         return (
@@ -383,14 +386,26 @@ export function PaymentList() {
                             </table>
                         </div>
 
-                        <div className="bg-surface-light dark:bg-surface-dark px-4 py-3 flex items-center justify-between border-t border-border-light dark:border-border-dark">
-                            <p className="text-sm text-text-secondary">
-                                <span className="font-medium text-text-main dark:text-white">
-                                    {filteredVersements.length}
-                                </span>{" "}
-                                versements affichés
-                            </p>
-                        </div>
+                        {pagination.totalPages > 1 ? (
+                            <TablePagination
+                                page={pagination.page}
+                                totalPages={pagination.totalPages}
+                                totalItems={pagination.totalItems}
+                                startIndex={pagination.startIndex}
+                                endIndex={pagination.endIndex}
+                                onPageChange={pagination.setPage}
+                                className="bg-surface-light dark:bg-surface-dark"
+                            />
+                        ) : (
+                            <div className="bg-surface-light dark:bg-surface-dark px-4 py-3 flex items-center justify-between border-t border-border-light dark:border-border-dark">
+                                <p className="text-sm text-text-secondary">
+                                    <span className="font-medium text-text-main dark:text-white">
+                                        {filteredVersements.length}
+                                    </span>{" "}
+                                    versements affichés
+                                </p>
+                            </div>
+                        )}
                     </Card>
                 </div>
             </div>

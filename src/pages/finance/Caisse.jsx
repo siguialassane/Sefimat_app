@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import { CheckCircle, XCircle, Wallet, ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { notify } from "@/components/ui/toast";
@@ -85,6 +86,9 @@ export default function Caisse() {
             .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [paiements, inscriptions, chefsQuartier, searchTerm, filterChef]);
+
+    const attentePagination = usePagination(versementsAttente, 15);
+    const refusesPagination = usePagination(versementsRefuses, 15);
 
     const montantRefuse = useMemo(() => {
         return versementsRefuses.reduce((acc, v) => acc + (v.montant || 0), 0);
@@ -294,7 +298,7 @@ export default function Caisse() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-border-light dark:divide-border-dark">
-                                    {versementsAttente.map((v) => (
+                                    {attentePagination.pageItems.map((v) => (
                                         <tr key={v.id} className="hover:bg-gray-50 dark:hover:bg-white/5">
                                             <td className="p-4 whitespace-nowrap text-text-secondary">
                                                 {formatDateHeure(v.created_at)}
@@ -342,6 +346,14 @@ export default function Caisse() {
                                     <p className="text-sm text-text-secondary">Aucun versement en attente.</p>
                                 </div>
                             )}
+                            <TablePagination
+                                page={attentePagination.page}
+                                totalPages={attentePagination.totalPages}
+                                totalItems={attentePagination.totalItems}
+                                startIndex={attentePagination.startIndex}
+                                endIndex={attentePagination.endIndex}
+                                onPageChange={attentePagination.setPage}
+                            />
                         </div>
                     </Card>
 
@@ -367,7 +379,7 @@ export default function Caisse() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-border-light dark:divide-border-dark">
-                                        {versementsRefuses.map((v) => {
+                                        {refusesPagination.pageItems.map((v) => {
                                             const meta = getVersementStatusMeta(v);
                                             return (
                                                 <tr key={v.id} className="hover:bg-gray-50 dark:hover:bg-white/5">
@@ -391,6 +403,14 @@ export default function Caisse() {
                                         })}
                                     </tbody>
                                 </table>
+                                <TablePagination
+                                    page={refusesPagination.page}
+                                    totalPages={refusesPagination.totalPages}
+                                    totalItems={refusesPagination.totalItems}
+                                    startIndex={refusesPagination.startIndex}
+                                    endIndex={refusesPagination.endIndex}
+                                    onPageChange={refusesPagination.setPage}
+                                />
                             </div>
                         </Card>
                     )}

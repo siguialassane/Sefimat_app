@@ -17,7 +17,7 @@ async function fetchAllInscriptions() {
   const pageSize = 1000;
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await supabase.from('inscriptions')
-      .select('*, chef_quartier:chefs_quartier(*)')
+      .select('*')
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
       .range(offset, offset + pageSize - 1);
@@ -25,6 +25,30 @@ async function fetchAllInscriptions() {
     rows.push(...data);
     if (data.length < pageSize) return { data: rows, error: null };
   }
+}
+
+function hydrateRelations(rawInscriptions, rawPaiements, rawNotes, chefs, classesList) {
+  const chefById = new Map(chefs.map(c => [c.id, c]));
+  const classeById = new Map(classesList.map(c => [c.id, c]));
+
+  const nextInscriptions = rawInscriptions.map(i => ({
+    ...i,
+    chef_quartier: i.chef_quartier_id ? (chefById.get(i.chef_quartier_id) ?? null) : null,
+  }));
+  const inscById = new Map(nextInscriptions.map(i => [i.id, i]));
+
+  const nextPaiements = rawPaiements.map(p => ({
+    ...p,
+    inscription: p.inscription_id ? (inscById.get(p.inscription_id) ?? null) : null,
+  }));
+
+  const nextNotes = rawNotes.map(n => ({
+    ...n,
+    inscription: n.inscription_id ? (inscById.get(n.inscription_id) ?? null) : null,
+    classe: n.classe_id ? (classeById.get(n.classe_id) ?? null) : null,
+  }));
+
+  return { nextInscriptions, nextPaiements, nextNotes };
 }
 
 function buildStats(inscriptions, paiements) {
@@ -99,8 +123,10 @@ export function DataProvider({ children }) {
 
   const mountedRef = useRef(true);
   const pollingRef = useRef(null);
+  const realtimeTimerRef = useRef(null);
   const isLoadingRef = useRef(false);
   const reloadQueuedRef = useRef(false);
+  const refDataRef = useRef({ chefs: [], classes: [], notes: [] });
 
   const loadAll = useCallback(async function load(silent = false) {
     if (isLoadingRef.current) {
@@ -126,14 +152,14 @@ export function DataProvider({ children }) {
         fetchAllInscriptions(),
         supabase
           .from('paiements')
-          .select('*, inscription:inscriptions(*)')
+          .select('*')
           .order('created_at', { ascending: false }),
         supabase.from('dortoirs').select('*').order('nom'),
         supabase.from('classes').select('*').order('nom'),
         supabase.from('chefs_quartier').select('*').order('nom_complet'),
         supabase
           .from('notes_examens')
-          .select('*, inscription:inscriptions(*), classe:classes(*)'),
+          .select('*'),
         supabase.from('config_capacite_classes').select('*').order('niveau'),
         supabase.from('config_seuils_niveaux').select('*').order('note_max'),
       ]);
@@ -141,14 +167,23 @@ export function DataProvider({ children }) {
       if (!mountedRef.current) return;
 
       if (inscriptionsRes.error) throw inscriptionsRes.error;
-      const nextInscriptions = inscriptionsRes.data || [];
-      const nextPaiements = paiementsRes.error ? [] : (paiementsRes.data || []);
+      const rawInscriptions = inscriptionsRes.data || [];
+      const rawPaiements = paiementsRes.error ? [] : (paiementsRes.data || []);
       const nextDortoirs = dortoirsRes.error ? [] : (dortoirsRes.data || []);
       const nextClasses = classesRes.error ? [] : (classesRes.data || []);
       const nextChefs = chefsQuartierRes.error ? [] : (chefsQuartierRes.data || []);
-      const nextNotes = notesExamensRes.error ? [] : (notesExamensRes.data || []);
+      const rawNotes = notesExamensRes.error ? [] : (notesExamensRes.data || []);
       const nextConfig = configCapaciteRes.error ? [] : (configCapaciteRes.data || []);
       const nextSeuils = configSeuilsRes.error ? [] : (configSeuilsRes.data || []);
+
+      refDataRef.current = { chefs: nextChefs, classes: nextClasses, notes: rawNotes };
+      const { nextInscriptions, nextPaiements, nextNotes } = hydrateRelations(
+        rawInscriptions,
+        rawPaiements,
+        rawNotes,
+        nextChefs,
+        nextClasses
+      );
 
       setInscriptions(nextInscriptions);
       setPaiements(nextPaiements);
@@ -175,6 +210,58 @@ export function DataProvider({ children }) {
       }
     }
   }, []);
+
+  // Rechargement ciblé pour les événements Realtime (évite de recharger les 5 tables statiques)
+  const reloadDynamic = useCallback(async () => {
+    if (isLoadingRef.current || !mountedRef.current) {
+      reloadQueuedRef.current = true;
+      return;
+    }
+    isLoadingRef.current = true;
+    try {
+      const [inscriptionsRes, paiementsRes] = await Promise.all([
+        fetchAllInscriptions(),
+        supabase.from('paiements').select('*').order('created_at', { ascending: false }),
+      ]);
+      if (!mountedRef.current) return;
+      if (inscriptionsRes.error) throw inscriptionsRes.error;
+
+      const rawInscriptions = inscriptionsRes.data || [];
+      const rawPaiements = paiementsRes.error ? [] : (paiementsRes.data || []);
+      const { chefs, classes: cachedClasses, notes } = refDataRef.current;
+
+      const { nextInscriptions, nextPaiements, nextNotes } = hydrateRelations(
+        rawInscriptions,
+        rawPaiements,
+        notes,
+        chefs,
+        cachedClasses
+      );
+
+      setInscriptions(nextInscriptions);
+      setPaiements(nextPaiements);
+      setNotesExamens(nextNotes);
+      setStats(buildStats(nextInscriptions, nextPaiements));
+      setLastUpdate(new Date());
+      setError(null);
+    } catch (err) {
+      console.error('DataContext: Erreur synchro:', err?.message || err);
+    } finally {
+      isLoadingRef.current = false;
+      if (mountedRef.current && reloadQueuedRef.current) {
+        reloadQueuedRef.current = false;
+        loadAll(true);
+      }
+    }
+  }, [loadAll]);
+
+  const scheduleRealtimeSync = useCallback(() => {
+    if (realtimeTimerRef.current) clearTimeout(realtimeTimerRef.current);
+    realtimeTimerRef.current = setTimeout(() => {
+      realtimeTimerRef.current = null;
+      if (mountedRef.current) reloadDynamic();
+    }, 800);
+  }, [reloadDynamic]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -204,15 +291,19 @@ export function DataProvider({ children }) {
     loadAll(false);
 
     pollingRef.current = setInterval(() => {
-      if (mountedRef.current) {
+      if (mountedRef.current && document.visibilityState === 'visible') {
         loadAll(true);
       }
-    }, 3 * 60 * 1000);
+    }, 5 * 60 * 1000);
 
     return () => {
       if (pollingRef.current) {
         clearInterval(pollingRef.current);
         pollingRef.current = null;
+      }
+      if (realtimeTimerRef.current) {
+        clearTimeout(realtimeTimerRef.current);
+        realtimeTimerRef.current = null;
       }
     };
   }, [isAuthenticated, loadAll]);
@@ -351,7 +442,7 @@ export function DataProvider({ children }) {
           if (row?.statut === "attente") {
             setCaisseEvent({ versement: row, at: Date.now() });
           }
-          loadAll(true);
+          scheduleRealtimeSync();
         }
       )
       .on(
@@ -359,22 +450,22 @@ export function DataProvider({ children }) {
         { event: "UPDATE", schema: "public", table: "paiements" },
         (payload) => {
           if (payload?.new?.id) updatePaiementLocal(payload.new.id, payload.new);
-          loadAll(true);
+          scheduleRealtimeSync();
         }
       )
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "inscriptions" },
         () => {
-          loadAll(true);
+          scheduleRealtimeSync();
         }
       )
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "inscriptions" }, () => loadAll(true))
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "inscriptions" }, () => scheduleRealtimeSync())
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [isAuthenticated, loadAll, addPaiementLocal, updatePaiementLocal]);
+  }, [isAuthenticated, scheduleRealtimeSync, addPaiementLocal, updatePaiementLocal]);
 
   const addClasseLocal = useCallback((classe) => {
     if (!classe) return;

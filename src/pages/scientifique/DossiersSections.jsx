@@ -12,6 +12,8 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Card } from "@/components/ui/card";
 import { PhotoCapture } from "@/components/ui/photo-capture";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
+import { isExcluScientifique } from "@/lib/scientifique";
 
 function valuesFor(item) { return { nom: item.nom || "", prenom: item.prenom || "", age: item.age ?? "", nomParent: item.nom_parent || "", numeroParent: item.numero_parent || "", sexe: item.sexe || "", niveauEtude: item.niveau_etude || "", telephone: item.telephone || "", ecole: item.ecole || "", prenomParent: item.prenom_parent || "", lieuHabitation: item.lieu_habitation || "", nombreParticipations: item.nombre_participations ?? "", numeroUrgence: item.numero_urgence || "", montantPaye: "", modePaiement: "especes" }; }
 
@@ -51,10 +53,11 @@ export function DossiersSections() {
   const { inscriptions, loading, error, refresh } = useData();
   const [selected, setSelected] = useState(null);
   const [search, setSearch] = useState("");
-  const dossiers = useMemo(() => inscriptions.filter(i => i.created_by === "president" && `${i.nom || ""} ${i.prenom || ""} ${i.reference_id || ""}`.toLocaleLowerCase("fr").includes(search.trim().toLocaleLowerCase("fr"))), [inscriptions, search]);
+  const dossiers = useMemo(() => inscriptions.filter(i => i.created_by === "president" && !isExcluScientifique(i) && `${i.nom || ""} ${i.prenom || ""} ${i.reference_id || ""}`.toLocaleLowerCase("fr").includes(search.trim().toLocaleLowerCase("fr"))), [inscriptions, search]);
+  const pagination = usePagination(dossiers, 15);
   return <main className="h-full overflow-y-auto p-4 sm:p-8"><div className="mx-auto max-w-5xl space-y-6"><header><h1 className="text-2xl font-bold">Dossiers des sections</h1><p className="mt-2 text-sm text-text-secondary">Complétez les informations des séminaristes inscrits par les présidents de section.</p></header>
     {selected ? <EditDossier key={selected.id} dossier={selected} onClose={() => setSelected(null)} onSaved={refresh} /> : <Card className="p-5 space-y-4"><div><Label htmlFor="search-section">Rechercher un dossier</Label><Input id="search-section" value={search} onChange={e => setSearch(e.target.value)} placeholder="Nom, prénom ou référence" className="mt-2" /></div>
-      {error ? <p role="alert" className="text-red-600">Chargement impossible : {error}</p> : loading ? <p>Chargement…</p> : dossiers.length === 0 ? <p className="text-text-secondary">Aucun dossier trouvé.</p> : <div className="divide-y divide-border-light dark:divide-border-dark">{dossiers.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><p className="font-semibold">{item.nom} {item.prenom}</p><p className="mt-1 text-sm text-text-secondary">{item.reference_id || "Sans référence"} · {item.chef_quartier?.zone || "Section"} · {item.a_completer_scientifique ? "À compléter" : "Vérifié"}</p></div><Button variant="outline" onClick={() => setSelected(item)}>Modifier le dossier</Button></div>)}</div>}
+      {error ? <p role="alert" className="text-red-600">Chargement impossible : {error}</p> : loading ? <p>Chargement…</p> : dossiers.length === 0 ? <p className="text-text-secondary">Aucun dossier trouvé.</p> : <><div className="divide-y divide-border-light dark:divide-border-dark">{pagination.pageItems.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><p className="font-semibold">{item.nom} {item.prenom}</p><p className="mt-1 text-sm text-text-secondary">{item.reference_id || "Sans référence"} · {item.chef_quartier?.zone || "Section"} · {item.a_completer_scientifique ? "À compléter" : "Vérifié"}</p></div><Button variant="outline" onClick={() => setSelected(item)}>Modifier le dossier</Button></div>)}</div><TablePagination page={pagination.page} totalPages={pagination.totalPages} totalItems={pagination.totalItems} startIndex={pagination.startIndex} endIndex={pagination.endIndex} onPageChange={pagination.setPage} className="px-0" /></>}
     </Card>}
   </div></main>;
 }

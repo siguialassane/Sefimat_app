@@ -29,7 +29,7 @@ export function MemberRegistration({ guests = false }) {
             const extension = photo.type === "image/png" ? "png" : photo.type === "image/webp" ? "webp" : "jpg";
             const path = `${crypto.randomUUID()}.${extension}`;
             const storage = supabase.storage.from(guests ? GUEST_BADGES.bucket : "photos-membres");
-            const { error: uploadError } = await storage.upload(path, photo, { contentType: photo.type, upsert: false });
+            const { error: uploadError } = await storage.upload(path, photo, { contentType: photo.type, cacheControl: "31536000", upsert: false });
             if (uploadError) throw uploadError;
             const details = guests
                 ? { fonction: form.fonction, photo_path: path }

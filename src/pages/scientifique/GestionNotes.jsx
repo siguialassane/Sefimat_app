@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/select";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import { useData } from "@/contexts";
 import { supabase } from "@/lib/supabase";
 import { isExcluScientifique } from "@/lib/scientifique";
@@ -19,6 +20,7 @@ export function GestionNotes() {
     const [editingNotes, setEditingNotes] = useState({});
     const [savingIds, setSavingIds] = useState(new Set());
     const [successIds, setSuccessIds] = useState(new Set());
+    // pagination déclarée après notesFiltrees
 
     // Filtrer les notes
     const notesFiltrees = useMemo(() => {
@@ -53,6 +55,8 @@ export function GestionNotes() {
                 return (a.inscription?.nom || '').localeCompare(b.inscription?.nom || '');
             });
     }, [notesExamens, searchTerm, filterNiveau, filterClasse]);
+
+    const pagination = usePagination(notesFiltrees, 15);
 
     // Obtenir le nom du dortoir
     const getDortoirNom = useCallback((dortoirId) => {
@@ -337,7 +341,7 @@ export function GestionNotes() {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {notesFiltrees.map((note) => {
+                                    {pagination.pageItems.map((note) => {
                                         const isSaving = savingIds.has(note.id);
                                         const isSuccess = successIds.has(note.id);
                                         const hasEdits = editingNotes[note.id] && Object.keys(editingNotes[note.id]).length > 0;
@@ -353,6 +357,7 @@ export function GestionNotes() {
                                                             <img
                                                                 src={note.inscription.photo_url}
                                                                 alt=""
+                                                                loading="lazy"
                                                                 className="h-8 w-8 rounded-full object-cover"
                                                             />
                                                         ) : (
@@ -449,6 +454,14 @@ export function GestionNotes() {
                                     })}
                                 </tbody>
                             </table>
+                            <TablePagination
+                                page={pagination.page}
+                                totalPages={pagination.totalPages}
+                                totalItems={pagination.totalItems}
+                                startIndex={pagination.startIndex}
+                                endIndex={pagination.endIndex}
+                                onPageChange={pagination.setPage}
+                            />
                         </div>
                     )}
                 </CardContent>

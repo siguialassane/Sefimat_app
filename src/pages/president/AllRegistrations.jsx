@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import {
     ArrowLeft,
     Search,
@@ -27,6 +28,7 @@ export function AllRegistrations() {
     const [filteredInscriptions, setFilteredInscriptions] = useState([]);
     const [searchTerm, setSearchTerm] = useState("");
     const [filterStatus, setFilterStatus] = useState("all");
+    const pagination = usePagination(filteredInscriptions, 15);
 
     useEffect(() => {
         loadAllRegistrations();
@@ -194,7 +196,7 @@ export function AllRegistrations() {
                             </div>
                         ) : (
                             <div className="space-y-2">
-                                {filteredInscriptions.map((inscription) => (
+                                {pagination.pageItems.map((inscription) => (
                                     <div
                                         key={inscription.id}
                                         className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
@@ -205,6 +207,7 @@ export function AllRegistrations() {
                                                 <img
                                                     src={inscription.photo_url}
                                                     alt={inscription.nom}
+                                                    loading="lazy"
                                                     className="h-full w-full object-cover"
                                                 />
                                             ) : (
@@ -252,6 +255,15 @@ export function AllRegistrations() {
                                         </Button>
                                     </div>
                                 ))}
+                                <TablePagination
+                                    page={pagination.page}
+                                    totalPages={pagination.totalPages}
+                                    totalItems={pagination.totalItems}
+                                    startIndex={pagination.startIndex}
+                                    endIndex={pagination.endIndex}
+                                    onPageChange={pagination.setPage}
+                                    className="px-0 pt-4"
+                                />
                             </div>
                         )}
                     </CardContent>

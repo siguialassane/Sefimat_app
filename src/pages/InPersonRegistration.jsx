@@ -203,7 +203,9 @@ export function InPersonRegistration() {
             }
         }
         loadDortoirStats();
-        const interval = setInterval(loadDortoirStats, 30000);
+        const interval = setInterval(() => {
+            if (document.visibilityState === 'visible') loadDortoirStats();
+        }, 60000);
         return () => clearInterval(interval);
     }, []);
 

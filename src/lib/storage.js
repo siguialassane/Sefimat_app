@@ -1,7 +1,10 @@
+import imageCompression from 'browser-image-compression';
 import { supabase } from './supabase';
 
 const BUCKET_NAME = 'photos-participants';
 const DEFAULT_FILE_TYPE = 'image/jpeg';
+const TARGET_MAX_BYTES = 150 * 1024;
+const IMMUTABLE_CACHE_CONTROL = '31536000';
 
 const MIME_EXTENSION_MAP = {
     'image/jpeg': 'jpg',
@@ -77,11 +80,30 @@ export async function uploadPhoto(file, prefix = 'photo') {
     }
 
     const normalizedFile = normalizeUploadFile(file, prefix);
-    const diagnostics = getUploadDiagnostics(normalizedFile);
+    let uploadCandidate = normalizedFile;
+    if (uploadCandidate.size > TARGET_MAX_BYTES && uploadCandidate.type.startsWith('image/')) {
+        try {
+            const isMobile = typeof navigator !== 'undefined' && /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+            const compressed = await imageCompression(uploadCandidate, {
+                maxSizeMB: 0.18,
+                maxWidthOrHeight: 800,
+                initialQuality: 0.82,
+                useWebWorker: !isMobile,
+                fileType: DEFAULT_FILE_TYPE,
+            });
+            uploadCandidate = new File([compressed], `${prefix}_${Date.now()}.jpg`, {
+                type: DEFAULT_FILE_TYPE,
+                lastModified: Date.now(),
+            });
+        } catch (err) {
+            console.warn('[uploadPhoto] Compression ignoree, envoi original:', err?.message);
+        }
+    }
+    const diagnostics = getUploadDiagnostics(uploadCandidate);
 
     const timestamp = Date.now();
     const randomStr = Math.random().toString(36).substring(2, 8);
-    const extension = getFileExtension(normalizedFile);
+    const extension = getFileExtension(uploadCandidate);
     const fileName = `${prefix}_${timestamp}_${randomStr}.${extension}`;
 
     console.info('[uploadPhoto] Debut upload', {
@@ -95,13 +117,13 @@ export async function uploadPhoto(file, prefix = 'photo') {
 
     for (let attempt = 1; attempt <= 2; attempt += 1) {
         try {
-            const uploadBody = attempt === 1 ? normalizedFile : await normalizedFile.arrayBuffer();
+            const uploadBody = attempt === 1 ? uploadCandidate : await uploadCandidate.arrayBuffer();
             const result = await supabase.storage
                 .from(BUCKET_NAME)
                 .upload(fileName, uploadBody, {
-                    cacheControl: '3600',
+                    cacheControl: IMMUTABLE_CACHE_CONTROL,
                     upsert: false,
-                    contentType: normalizedFile.type || DEFAULT_FILE_TYPE,
+                    contentType: uploadCandidate.type || DEFAULT_FILE_TYPE,
                 });
 
             if (result.error) {

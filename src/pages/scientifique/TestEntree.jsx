@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import { useData, useAuth } from "@/contexts";
 import { supabase } from "@/lib/supabase";
 import { determinerNiveau, plageNiveau, choisirClasseDisponible, NIVEAUX, NIVEAU_LABELS } from "@/lib/niveaux";
@@ -61,6 +62,8 @@ export function TestEntree() {
                 );
             });
     }, [inscriptions, notesExamens, searchTerm]);
+
+    const pagination = usePagination(participantsSansNote, 15);
 
     // Déterminer le niveau selon la note (seuils configurables)
     const attribuerNiveau = useCallback((note) => {
@@ -403,7 +406,7 @@ export function TestEntree() {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {participantsSansNote.map((participant) => {
+                                    {pagination.pageItems.map((participant) => {
                                         const previewNiveau = getPreviewNiveau(participant.id);
                                         const isSaving = savingIds.has(participant.id);
                                         const isSuccess = successIds.has(participant.id);
@@ -420,6 +423,7 @@ export function TestEntree() {
                                                             <img
                                                                 src={participant.photo_url}
                                                                 alt={participant.nom}
+                                                                loading="lazy"
                                                                 className="h-10 w-10 rounded-full object-cover"
                                                             />
                                                         ) : (
@@ -501,6 +505,14 @@ export function TestEntree() {
                                     })}
                                 </tbody>
                             </table>
+                            <TablePagination
+                                page={pagination.page}
+                                totalPages={pagination.totalPages}
+                                totalItems={pagination.totalItems}
+                                startIndex={pagination.startIndex}
+                                endIndex={pagination.endIndex}
+                                onPageChange={pagination.setPage}
+                            />
                         </div>
                     )}
                 </CardContent>

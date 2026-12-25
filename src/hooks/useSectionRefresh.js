@@ -9,7 +9,7 @@ export function useSectionRefresh(sectionId, reload) {
         const refreshVisible = () => {
             if (document.visibilityState === "visible") refresh();
         };
-        const timer = window.setInterval(refreshVisible, 15000);
+        const timer = window.setInterval(refreshVisible, 60000);
         document.addEventListener("visibilitychange", refreshVisible);
         return () => {
             window.clearInterval(timer);

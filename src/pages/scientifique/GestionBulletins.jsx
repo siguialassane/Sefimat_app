@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { LazyImage } from '@/components/ui/lazy-image';
+import { TablePagination, usePagination } from '@/components/ui/table-pagination';
 import { notify } from '@/components/ui/toast';
 import { useData } from '@/contexts';
 import { sansPepiniereNotes } from "@/lib/scientifique";
@@ -120,6 +121,8 @@ export default function GestionBulletins() {
             setExporting(false);
         }
     }, [participantsAvecNotes, calculerRang]);
+    const pagination = usePagination(participantsFiltres, 15);
+
     // Générer les bulletins du niveau / de la classe sélectionné(e).
     // Pas d'extraction globale : un filtre niveau ou classe est obligatoire.
     const genererTousBulletins = useCallback(async () => {
@@ -364,7 +367,7 @@ export default function GestionBulletins() {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {participantsFiltres.map((note) => {
+                                    {pagination.pageItems.map((note) => {
                                         const moyenne = parseFloat(note.moyenne);
                                         const appreciation = getAppreciation(moyenne);
                                         
@@ -437,6 +440,14 @@ export default function GestionBulletins() {
                                     })}
                                 </tbody>
                             </table>
+                            <TablePagination
+                                page={pagination.page}
+                                totalPages={pagination.totalPages}
+                                totalItems={pagination.totalItems}
+                                startIndex={pagination.startIndex}
+                                endIndex={pagination.endIndex}
+                                onPageChange={pagination.setPage}
+                            />
                         </div>
                     )}
                 </CardContent>

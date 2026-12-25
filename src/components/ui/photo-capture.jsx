@@ -6,12 +6,13 @@ import { cn } from "@/lib/utils";
 
 // Taille maximale avant compression (3MB)
 const MAX_SIZE_MB = 3;
-const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024;
+const MAX_SIZE_BYTES = 150 * 1024;
 
 // Options de compression
 const compressionOptions = {
-    maxSizeMB: 1, // Compresser jusqu'à 1MB max
-    maxWidthOrHeight: 1024, // Résolution max
+    maxSizeMB: 0.18, // Compresser jusqu'à 180 Ko max
+    maxWidthOrHeight: 800, // Résolution max
+    initialQuality: 0.82,
     useWebWorker: true,
     fileType: "image/jpeg",
 };
@@ -212,7 +213,7 @@ export function PhotoCapture({ onPhotoCapture, existingPhoto, className, require
             } finally {
                 setIsCompressing(false);
             }
-        }, "image/jpeg", 0.9);
+        }, "image/jpeg", 0.82);
     };
 
     // Supprimer la photo

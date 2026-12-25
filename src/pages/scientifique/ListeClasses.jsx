@@ -4,9 +4,136 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/select";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import { useData } from "@/contexts";
 import { sansPepiniereNotes } from "@/lib/scientifique";
 import { notify } from "@/components/ui/toast";
+
+function ClassTableCard({
+    classe,
+    participants,
+    niveauLabels,
+    exporting,
+    onExportPDF,
+    calculerRang,
+    getDortoirNom,
+    onSelectParticipant,
+}) {
+    const pagination = usePagination(participants, 15);
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                        <Badge variant={niveauLabels[classe.niveau]?.color || 'default'}>
+                            {classe.nom}
+                        </Badge>
+                        <span className="text-sm text-text-secondary font-normal">
+                            {participants.length} / {classe.capacite} places
+                        </span>
+                    </div>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onExportPDF(classe)}
+                        disabled={exporting || participants.length === 0}
+                    >
+                        <FileText className="h-4 w-4 mr-2" />
+                        PDF
+                    </Button>
+                </CardTitle>
+            </CardHeader>
+            <CardContent>
+                {participants.length === 0 ? (
+                    <p className="text-center text-text-secondary py-4">
+                        Aucun participant dans cette classe
+                    </p>
+                ) : (
+                    <>
+                        <div className="overflow-x-auto">
+                            <table className="w-full">
+                                <thead>
+                                    <tr className="border-b border-border-light dark:border-border-dark">
+                                        <th className="text-left py-2 px-3 text-sm font-medium text-text-secondary">N°</th>
+                                        <th className="text-left py-2 px-3 text-sm font-medium text-text-secondary">Participant</th>
+                                        <th className="text-center py-2 px-3 text-sm font-medium text-text-secondary">Moyenne</th>
+                                        <th className="text-center py-2 px-3 text-sm font-medium text-text-secondary">Rang</th>
+                                        <th className="text-left py-2 px-3 text-sm font-medium text-text-secondary">Dortoir</th>
+                                        <th className="text-center py-2 px-3 text-sm font-medium text-text-secondary">Sexe</th>
+                                        <th className="text-center py-2 px-3 text-sm font-medium text-text-secondary">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {pagination.pageItems.map((participant, index) => (
+                                        <tr
+                                            key={participant.id}
+                                            className="border-b border-border-light dark:border-border-dark last:border-0"
+                                        >
+                                            <td className="py-2 px-3 text-text-secondary">
+                                                {pagination.startIndex + index}
+                                            </td>
+                                            <td className="py-2 px-3">
+                                                <div className="flex items-center gap-2">
+                                                    {participant.inscription?.photo_url ? (
+                                                        <img
+                                                            src={participant.inscription.photo_url}
+                                                            alt=""
+                                                            loading="lazy"
+                                                            className="h-8 w-8 rounded-full object-cover"
+                                                        />
+                                                    ) : (
+                                                        <div className="h-8 w-8 rounded-full bg-blue-500/10 flex items-center justify-center">
+                                                            <User className="h-4 w-4 text-blue-600" />
+                                                        </div>
+                                                    )}
+                                                    <span className="font-medium text-text-main dark:text-white">
+                                                        {participant.inscription?.nom} {participant.inscription?.prenom}
+                                                    </span>
+                                                </div>
+                                            </td>
+                                            <td className="py-2 px-3 text-center font-medium text-text-main dark:text-white">
+                                                {participant.moyenne ? parseFloat(participant.moyenne).toFixed(2) : '-'}
+                                            </td>
+                                            <td className="py-2 px-3 text-center font-medium text-text-main dark:text-white">
+                                                {calculerRang(participant, classe.id)}
+                                            </td>
+                                            <td className="py-2 px-3 text-text-main dark:text-white">
+                                                {getDortoirNom(participant.inscription?.dortoir_id)}
+                                            </td>
+                                            <td className="py-2 px-3 text-center">
+                                                <Badge variant={participant.inscription?.sexe === 'homme' ? 'default' : 'secondary'}>
+                                                    {participant.inscription?.sexe === 'homme' ? 'H' : 'F'}
+                                                </Badge>
+                                            </td>
+                                            <td className="py-2 px-3 text-center">
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => onSelectParticipant(participant)}
+                                                >
+                                                    <Eye className="h-4 w-4" />
+                                                </Button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                        <TablePagination
+                            page={pagination.page}
+                            totalPages={pagination.totalPages}
+                            totalItems={pagination.totalItems}
+                            startIndex={pagination.startIndex}
+                            endIndex={pagination.endIndex}
+                            onPageChange={pagination.setPage}
+                        />
+                    </>
+                )}
+            </CardContent>
+        </Card>
+    );
+}
 
 export function ListeClasses() {
     const { notesExamens, classes, dortoirs, inscriptions } = useData();
@@ -440,111 +567,19 @@ export function ListeClasses() {
                 </Card>
             ) : (
                 <div className="space-y-6" ref={tableRef}>
-                    {classesFiltrees.map(classe => {
-                        const participants = participantsParClasse[classe.id] || [];
-
-                        return (
-                            <Card key={classe.id}>
-                                <CardHeader>
-                                    <CardTitle className="flex items-center justify-between">
-                                        <div className="flex items-center gap-3">
-                                            <Badge variant={niveauLabels[classe.niveau]?.color || 'default'}>
-                                                {classe.nom}
-                                            </Badge>
-                                            <span className="text-sm text-text-secondary font-normal">
-                                                {participants.length} / {classe.capacite} places
-                                            </span>
-                                        </div>
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => exportClassePDF(classe)}
-                                            disabled={exporting || participants.length === 0}
-                                        >
-                                            <FileText className="h-4 w-4 mr-2" />
-                                            PDF
-                                        </Button>
-                                    </CardTitle>
-                                </CardHeader>
-                                <CardContent>
-                                    {participants.length === 0 ? (
-                                        <p className="text-center text-text-secondary py-4">
-                                            Aucun participant dans cette classe
-                                        </p>
-                                    ) : (
-                                        <div className="overflow-x-auto">
-                                            <table className="w-full">
-                                                <thead>
-                                                    <tr className="border-b border-border-light dark:border-border-dark">
-                                                        <th className="text-left py-2 px-3 text-sm font-medium text-text-secondary">N°</th>
-                                                        <th className="text-left py-2 px-3 text-sm font-medium text-text-secondary">Participant</th>
-                                                        <th className="text-center py-2 px-3 text-sm font-medium text-text-secondary">Moyenne</th>
-                                                        <th className="text-center py-2 px-3 text-sm font-medium text-text-secondary">Rang</th>
-                                                        <th className="text-left py-2 px-3 text-sm font-medium text-text-secondary">Dortoir</th>
-                                                        <th className="text-center py-2 px-3 text-sm font-medium text-text-secondary">Sexe</th>
-                                                        <th className="text-center py-2 px-3 text-sm font-medium text-text-secondary">Action</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {participants.map((participant, index) => (
-                                                        <tr
-                                                            key={participant.id}
-                                                            className="border-b border-border-light dark:border-border-dark last:border-0"
-                                                        >
-                                                            <td className="py-2 px-3 text-text-secondary">
-                                                                {index + 1}
-                                                            </td>
-                                                            <td className="py-2 px-3">
-                                                                <div className="flex items-center gap-2">
-                                                                    {participant.inscription?.photo_url ? (
-                                                                        <img
-                                                                            src={participant.inscription.photo_url}
-                                                                            alt=""
-                                                                            className="h-8 w-8 rounded-full object-cover"
-                                                                        />
-                                                                    ) : (
-                                                                        <div className="h-8 w-8 rounded-full bg-blue-500/10 flex items-center justify-center">
-                                                                            <User className="h-4 w-4 text-blue-600" />
-                                                                        </div>
-                                                                    )}
-                                                                    <span className="font-medium text-text-main dark:text-white">
-                                                                        {participant.inscription?.nom} {participant.inscription?.prenom}
-                                                                    </span>
-                                                                </div>
-                                                            </td>
-                                                            <td className="py-2 px-3 text-center font-medium text-text-main dark:text-white">
-                                                                {participant.moyenne ? parseFloat(participant.moyenne).toFixed(2) : '-'}
-                                                            </td>
-                                                            <td className="py-2 px-3 text-center font-medium text-text-main dark:text-white">
-                                                                {calculerRang(participant, classe.id)}
-                                                            </td>
-                                                            <td className="py-2 px-3 text-text-main dark:text-white">
-                                                                {getDortoirNom(participant.inscription?.dortoir_id)}
-                                                            </td>
-                                                            <td className="py-2 px-3 text-center">
-                                                                <Badge variant={participant.inscription?.sexe === 'homme' ? 'default' : 'secondary'}>
-                                                                    {participant.inscription?.sexe === 'homme' ? 'H' : 'F'}
-                                                                </Badge>
-                                                            </td>
-                                                            <td className="py-2 px-3 text-center">
-                                                                <Button
-                                                                    variant="outline"
-                                                                    size="sm"
-                                                                    onClick={() => setSelectedParticipant(participant)}
-                                                                >
-                                                                    <Eye className="h-4 w-4" />
-                                                                </Button>
-                                                            </td>
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    )}
-                                </CardContent>
-                            </Card>
-                        );
-                    })}
+                    {classesFiltrees.map(classe => (
+                        <ClassTableCard
+                            key={classe.id}
+                            classe={classe}
+                            participants={participantsParClasse[classe.id] || []}
+                            niveauLabels={niveauLabels}
+                            exporting={exporting}
+                            onExportPDF={exportClassePDF}
+                            calculerRang={calculerRang}
+                            getDortoirNom={getDortoirNom}
+                            onSelectParticipant={setSelectedParticipant}
+                        />
+                    ))}
                 </div>
             )}
 

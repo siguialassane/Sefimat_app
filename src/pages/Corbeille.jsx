@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import { RefreshCw, Undo2, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { notify } from "@/components/ui/toast";
@@ -96,6 +97,7 @@ export function Corbeille() {
             snap.reference_id?.toLowerCase().includes(term)
         );
     });
+    const pagination = usePagination(filtered, 15);
 
     return (
         <div className="h-full flex flex-col overflow-hidden">
@@ -163,7 +165,7 @@ export function Corbeille() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-border-light dark:divide-border-dark">
-                                        {filtered.map((archive) => {
+                                        {pagination.pageItems.map((archive) => {
                                             const snap = archive.snapshot || {};
                                             const versements = Array.isArray(archive.versements) ? archive.versements : [];
                                             const notes = Array.isArray(archive.notes) ? archive.notes : [];
@@ -216,6 +218,14 @@ export function Corbeille() {
                                 </table>
                             </div>
                         )}
+                        <TablePagination
+                            page={pagination.page}
+                            totalPages={pagination.totalPages}
+                            totalItems={pagination.totalItems}
+                            startIndex={pagination.startIndex}
+                            endIndex={pagination.endIndex}
+                            onPageChange={pagination.setPage}
+                        />
                     </Card>
                 </div>
             </div>

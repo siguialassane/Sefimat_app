@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { RegistrationDetailsModal } from "@/components/RegistrationDetailsModal";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import {
     Search,
     Plus,
@@ -238,6 +239,8 @@ export function RegistrationManagement() {
         refresh();
     }, [refresh]);
 
+    const pagination = usePagination(filteredRegistrations, 15);
+
     return (
         <div className="h-full flex flex-col overflow-hidden">
             {/* Header */}
@@ -405,7 +408,7 @@ export function RegistrationManagement() {
                                                     </td>
                                                 </tr>
                                             )}
-                                            {filteredRegistrations.map((registration) => (
+                                            {pagination.pageItems.map((registration) => (
                                                 <tr
                                                     key={registration.id}
                                                     className={`group hover:opacity-90 transition-colors ${
@@ -423,6 +426,7 @@ export function RegistrationManagement() {
                                                                 <img
                                                                     src={registration.originalData.photo_url}
                                                                     alt={`${registration.nom} ${registration.prenom}`}
+                                                                    loading="lazy"
                                                                     className="w-full h-full object-cover"
                                                                 />
                                                             ) : (
@@ -481,13 +485,23 @@ export function RegistrationManagement() {
                                 </div>
 
                                 {/* Pagination */}
-                                <div className="bg-surface-light dark:bg-surface-dark px-4 py-3 flex items-center justify-between border-t border-border-light dark:border-border-dark">
-                                    <div>
+                                {pagination.totalPages > 1 ? (
+                                    <TablePagination
+                                        page={pagination.page}
+                                        totalPages={pagination.totalPages}
+                                        totalItems={pagination.totalItems}
+                                        startIndex={pagination.startIndex}
+                                        endIndex={pagination.endIndex}
+                                        onPageChange={pagination.setPage}
+                                        className="bg-surface-light dark:bg-surface-dark"
+                                    />
+                                ) : (
+                                    <div className="bg-surface-light dark:bg-surface-dark px-4 py-3 flex items-center justify-between border-t border-border-light dark:border-border-dark">
                                         <p className="text-sm text-text-secondary dark:text-gray-400">
                                             Affichage de{" "}
-                                            <span className="font-medium text-text-main dark:text-white">1</span> à{" "}
+                                            <span className="font-medium text-text-main dark:text-white">{pagination.startIndex}</span> à{" "}
                                             <span className="font-medium text-text-main dark:text-white">
-                                                {filteredRegistrations.length}
+                                                {pagination.endIndex}
                                             </span>{" "}
                                             sur{" "}
                                             <span className="font-medium text-text-main dark:text-white">
@@ -496,17 +510,7 @@ export function RegistrationManagement() {
                                             résultats
                                         </p>
                                     </div>
-                                    <div className="flex gap-2">
-                                        <Button variant="outline" size="sm" disabled>
-                                            <ChevronLeft className="h-4 w-4 mr-1" />
-                                            Précédent
-                                        </Button>
-                                        <Button variant="outline" size="sm" disabled>
-                                            Suivant
-                                            <ChevronRight className="h-4 w-4 ml-1" />
-                                        </Button>
-                                    </div>
-                                </div>
+                                )}
                             </>
                         )}
                     </Card>

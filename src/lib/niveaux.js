@@ -45,19 +45,24 @@ export function plageNiveau(niveau, configRows) {
     return { min: seuils.niveau_2, max: NOTE_MAX };
 }
 
-// Choisit la première classe (triées par numero croissant) ayant encore de la
-// place. effectifs = { classeId: nb }, extra = réservations en cours d'un lot
+// Choisit la classe la moins remplie (triées par numero croissant en cas
+// d'égalité) ayant encore de la place afin d'équilibrer les effectifs entre
+// les salles d'un même niveau (écart max de 1 participant).
+// effectifs = { classeId: nb }, extra = réservations en cours d'un lot
 // (ex: enregistrement groupé, pour ne pas entasser tout le lot dans la 1re
 // classe avant le re-rendu React). Retourne la classe ou null (à créer).
 export function choisirClasseDisponible(classesTriees, effectifs, extra) {
     const plus = extra || {};
+    let meilleure = null;
+    let meilleurEffectif = Infinity;
     for (const classe of classesTriees || []) {
         const pris = (effectifs?.[classe.id] || 0) + (plus[classe.id] || 0);
-        if (pris < classe.capacite) {
-            return classe;
+        if (pris < classe.capacite && pris < meilleurEffectif) {
+            meilleure = classe;
+            meilleurEffectif = pris;
         }
     }
-    return null;
+    return meilleure;
 }
 
 // Validation des seuils saisis : 0 < s1 < s2 < 20.

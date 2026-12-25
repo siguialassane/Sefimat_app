@@ -1,6 +1,7 @@
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 import { Eye, CheckCircle, Ban, Plus, Undo2 } from "lucide-react";
 import {
     canAbandonRemainder,
@@ -35,6 +36,8 @@ export function PaymentTable({
     emptyMessage = "Aucun résultat",
     emptyDescription = "Aucune inscription ne correspond à vos critères.",
 }) {
+    const pagination = usePagination(inscriptions, 15);
+
     const formatMontant = (montant) => {
         return `${new Intl.NumberFormat("fr-FR").format(montant || 0)} FCFA`;
     };
@@ -85,7 +88,7 @@ export function PaymentTable({
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-border-light dark:divide-border-dark">
-                        {inscriptions.map((inscription) => {
+                        {pagination.pageItems.map((inscription) => {
                             const isPresentiel = !inscription.chef_quartier_id;
                             const isPending = isFinanceValidationPending(inscription);
                             const isApproved = isFinanceApproved(inscription);
@@ -117,6 +120,7 @@ export function PaymentTable({
                                                     <img
                                                         src={inscription.photo_url}
                                                         alt={inscription.nom}
+                                                        loading="lazy"
                                                         className="h-full w-full object-cover"
                                                     />
                                                 ) : (
@@ -260,14 +264,26 @@ export function PaymentTable({
                 </table>
             </div>
 
-            <div className="bg-surface-light dark:bg-surface-dark px-4 py-3 flex items-center justify-between border-t border-border-light dark:border-border-dark">
-                <p className="text-sm text-text-secondary">
-                    <span className="font-medium text-text-main dark:text-white">
-                        {inscriptions.length}
-                    </span>{" "}
-                    résultats affichés
-                </p>
-            </div>
+            {pagination.totalPages > 1 ? (
+                <TablePagination
+                    page={pagination.page}
+                    totalPages={pagination.totalPages}
+                    totalItems={pagination.totalItems}
+                    startIndex={pagination.startIndex}
+                    endIndex={pagination.endIndex}
+                    onPageChange={pagination.setPage}
+                    className="bg-surface-light dark:bg-surface-dark"
+                />
+            ) : (
+                <div className="bg-surface-light dark:bg-surface-dark px-4 py-3 flex items-center justify-between border-t border-border-light dark:border-border-dark">
+                    <p className="text-sm text-text-secondary">
+                        <span className="font-medium text-text-main dark:text-white">
+                            {inscriptions.length}
+                        </span>{" "}
+                        résultats affichés
+                    </p>
+                </div>
+            )}
         </Card>
     );
 }
