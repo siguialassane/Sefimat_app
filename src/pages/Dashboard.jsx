@@ -41,12 +41,15 @@ export function Dashboard() {
 
     const visibleStats = useMemo(() => {
         const total = visibleInscriptions.length;
+        const pepinieres = visibleInscriptions.filter(i => i.est_pepiniere === true).length;
         return {
             totalInscriptions: total,
             inscriptionsValidees: visibleInscriptions.filter((i) => i?.statut === "valide").length,
             inscriptionsEnAttente: visibleInscriptions.filter((i) => i?.statut === "en_attente").length,
             hommes: visibleInscriptions.filter((i) => i?.sexe === "homme").length,
             femmes: visibleInscriptions.filter((i) => i?.sexe === "femme").length,
+            pepinieres,
+            autresParticipants: total - pepinieres,
         };
     }, [visibleInscriptions]);
 
@@ -285,15 +288,33 @@ export function Dashboard() {
                                 <div className="flex items-center gap-1.5">
                                     <div className="w-2 h-2 rounded-full bg-blue-500" />
                                     <span className="text-text-secondary dark:text-gray-400">
-                                        Hommes ({demographics.hommesPercent}%)
+                                        Hommes : {visibleStats.hommes} ({demographics.hommesPercent}%)
                                     </span>
                                 </div>
                                 <div className="flex items-center gap-1.5">
                                     <div className="w-2 h-2 rounded-full bg-pink-400" />
                                     <span className="text-text-secondary dark:text-gray-400">
-                                        Femmes ({demographics.femmesPercent}%)
+                                        Femmes : {visibleStats.femmes} ({demographics.femmesPercent}%)
                                     </span>
                                 </div>
+                            </div>
+                            {visibleStats.hommes + visibleStats.femmes < demographics.total && (
+                                <p className="text-xs text-text-secondary">Genre non renseigné : {demographics.total - visibleStats.hommes - visibleStats.femmes}</p>
+                            )}
+                        </div>
+
+                        <div className="flex flex-col gap-3 pt-4 border-t border-border-light dark:border-border-dark">
+                            <div className="flex justify-between items-center gap-2">
+                                <span className="font-medium text-sm text-text-main dark:text-gray-300">Pépinières et autres participants</span>
+                                <span className="text-xs text-text-secondary">Total : {demographics.total}</span>
+                            </div>
+                            <div className="flex h-4 w-full rounded-full overflow-hidden bg-gray-100 dark:bg-white/10" aria-hidden="true">
+                                <div className="bg-emerald-500 h-full" style={{ width: `${demographics.total ? visibleStats.pepinieres / demographics.total * 100 : 0}%` }} />
+                                <div className="bg-violet-500 h-full" style={{ width: `${demographics.total ? visibleStats.autresParticipants / demographics.total * 100 : 0}%` }} />
+                            </div>
+                            <div className="flex flex-wrap justify-between gap-2 text-xs text-text-secondary dark:text-gray-400">
+                                <span>Pépinières : {visibleStats.pepinieres} ({demographics.total ? Math.round(visibleStats.pepinieres / demographics.total * 100) : 0}%)</span>
+                                <span>Non-pépinières : {visibleStats.autresParticipants} ({demographics.total ? Math.round(visibleStats.autresParticipants / demographics.total * 100) : 0}%)</span>
                             </div>
                         </div>
 
