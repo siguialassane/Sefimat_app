@@ -11,20 +11,19 @@ export function useBadgeSheets(Badge, setBusy, scale = 2) {
     const [progress, setProgress] = useState(null);
     const [completed, setCompleted] = useState({});
 
-    const [roomStatus, setRoomStatus] = useState({});
+    const [completedRooms, setCompletedRooms] = useState({});
 
-    async function exportSheets(groups, fileName, label, room = null) {
+    async function exportSheets(groups, fileName, label, room = false) {
         const total = groups.reduce((sum, group) => sum + group.rows.length, 0);
         if (!total || batchRunning.current) return false;
         batchRunning.current = true;
         setBusy(true);
-        const start = room?.start ?? 0;
-        let sent = start;
         const sheetCount = Math.ceil(total / BADGES_PER_PAGE);
         const reportProgress = done => setProgress({
-            label: room ? `${label} · Feuille ${sent + 1}/${sheetCount}` : label, done, total,
+            label: room ? `${label} · Feuille ${Math.min(Math.floor(done / BADGES_PER_PAGE) + 1, sheetCount)}/${sheetCount}` : label,
+            done, total,
         });
-        reportProgress(start * BADGES_PER_PAGE);
+        reportProgress(0);
         let frame;
         try {
             const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
@@ -42,7 +41,7 @@ export function useBadgeSheets(Badge, setBusy, scale = 2) {
             frameDocument.body.appendChild(target);
             flushSync(() => setBatchTarget(target));
             const newSheet = () => new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
-            let pdf = newSheet();
+            const pdf = newSheet();
             const width = pdf.internal.pageSize.getWidth();
             const height = pdf.internal.pageSize.getHeight();
             const addGuides = () => {
@@ -51,12 +50,12 @@ export function useBadgeSheets(Badge, setBusy, scale = 2) {
                 pdf.line(width / 2, 0, width / 2, height);
                 pdf.line(0, height / 2, width, height / 2);
             };
-            let done = start * BADGES_PER_PAGE;
+            let done = 0;
             for (const { rows } of groups) {
                 if (!rows.length) continue;
-                if (done && !room) pdf.addPage();
+                if (done) pdf.addPage();
                 let page = 0;
-                for (let index = start * BADGES_PER_PAGE; index < rows.length; index++) {
+                for (let index = 0; index < rows.length; index++) {
                     const member = rows[index];
                     // Yield between captures so the progress bar can paint and the page stays responsive.
                     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -79,42 +78,23 @@ export function useBadgeSheets(Badge, setBusy, scale = 2) {
                     });
                     try {
                         if (!batchBadgeRef.current) throw new Error("L’onglet des badges a été fermé.");
-                        const slot = badgeSlot(room ? index % BADGES_PER_PAGE : index, width, height);
+                        const slot = badgeSlot(index, width, height);
                         if (slot.page > page) { pdf.addPage(); page = slot.page; }
                         pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG",
                             slot.x, slot.y, A6_WIDTH, A6_HEIGHT);
                         reportProgress(++done);
                     } finally { canvas.width = canvas.height = 0; }
-                    if (room && (done % BADGES_PER_PAGE === 0 || done === total)) {
-                        addGuides();
-                        const number = String(sent + 1).padStart(2, "0");
-                        const first = sent * BADGES_PER_PAGE + 1;
-                        pdf.save(`${fileName}-feuille-${number}-sur-${sheetCount}-badges-${first}-a-${done}.pdf`);
-                        sent++;
-                        setRoomStatus(prev => ({ ...prev, [label]: { signature: room.signature, sent } }));
-                        pdf = null;
-                        if (done < total) {
-                            await new Promise(resolve => setTimeout(resolve, 500));
-                            if (!batchBadgeRef.current) return false;
-                            pdf = newSheet();
-                            reportProgress(done);
-                        }
-                    }
                 }
             }
-            if (!room) {
-                for (let i = 1; i <= pdf.getNumberOfPages(); i++) {
-                    pdf.setPage(i);
-                    addGuides();
-                }
-                pdf.save(fileName);
-            } else {
-                notify.success(`${sheetCount} PDF lancés pour ${label}. Vérifiez les téléchargements du navigateur.`);
+            for (let i = 1; i <= pdf.getNumberOfPages(); i++) {
+                pdf.setPage(i);
+                addGuides();
             }
+            pdf.save(fileName);
             return true;
         } catch (error) {
             const message = error.message || "Impossible de générer les badges.";
-            notify.error(room ? `Feuille ${sent + 1}/${sheetCount} · ${message}` : message);
+            notify.error(message);
         } finally {
             batchRunning.current = false;
             flushSync(() => { setBatchMember(null); setBatchTarget(null); });
@@ -129,19 +109,20 @@ export function useBadgeSheets(Badge, setBusy, scale = 2) {
             .replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
     }
 
-    function roomProgress(group) {
+    async function downloadRoom(group) {
         const signature = group.rows.map(row => row.id).join(",");
-        const status = roomStatus[group.name];
-        const sent = status?.signature === signature ? status.sent : 0;
-        const count = Math.ceil(group.rows.length / BADGES_PER_PAGE);
-        return { signature, sent, count };
+        const fileName = `badges-seminaristes-${slug(group.name) || "dortoir"}.pdf`;
+        if (await exportSheets([group], fileName, group.name, true)) {
+            setCompletedRooms(prev => ({ ...prev, [group.name]: signature }));
+        }
     }
 
-    function downloadRoom(group) {
-        const { signature, sent, count } = roomProgress(group);
-        const start = sent === count ? 0 : sent;
-        const fileName = `badges-seminaristes-${slug(group.name) || "dortoir"}`;
-        return exportSheets([group], fileName, group.name, { signature, start });
+    function roomProgress(group) {
+        const signature = group.rows.map(row => row.id).join(",");
+        return {
+            complete: completedRooms[group.name] === signature,
+            count: Math.ceil(group.rows.length / BADGES_PER_PAGE),
+        };
     }
 
     async function downloadBatch(group, lot, prefix = "") {

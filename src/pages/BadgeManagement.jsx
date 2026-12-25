@@ -427,7 +427,7 @@ function ParticipantBadgeManagement() {
                         Gestion des Badges
                     </h1>
                     <p className="text-sm text-text-secondary dark:text-gray-400 mt-1">
-                        A4 · 4 badges A6 par feuille. Imprimez à 100 %. Un PDF par feuille. Autorisez les téléchargements multiples.
+                        A4 · 4 badges A6 par feuille. Imprimez à 100 %. Un PDF par dortoir, préparé feuille par feuille.
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
@@ -536,7 +536,7 @@ function ParticipantBadgeManagement() {
                         ) : (
                             <div className="divide-y divide-border-light dark:divide-border-dark">
                                 {visibleGroups.map(group => {
-                                    const { sent, count } = roomProgress(group);
+                                    const { complete, count } = roomProgress(group);
                                     return (
                                         <section key={group.name}>
                                             <div className="bg-gray-50 dark:bg-gray-800 p-4 space-y-2">
@@ -544,13 +544,10 @@ function ParticipantBadgeManagement() {
                                                 <Button variant="outline" size="sm" disabled={generating}
                                                     onClick={() => downloadRoom(group)} className="gap-2">
                                                     <Download className="h-4 w-4" />
-                                                    {sent === count
-                                                        ? "Retélécharger le dortoir"
-                                                        : sent ? `Reprendre à la feuille ${sent + 1}` : "Télécharger le dortoir"}
-                                                    {" "}({count} PDF)
+                                                    {complete ? "Retélécharger le dortoir" : "Télécharger le dortoir"}
+                                                    {" "}({count} {count > 1 ? "pages" : "page"} A4)
                                                 </Button>
-                                                {sent > 0 && <p className="text-xs text-text-secondary">{sent}/{count} PDF lancés</p>}
-                                            </div>
+                                                </div>
                                             {group.rows.filter(p => visibleIds.has(p.id)).map((participant) => (
                                                 <div
                                                     key={participant.id}
