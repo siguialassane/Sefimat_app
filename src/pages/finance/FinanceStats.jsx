@@ -260,7 +260,10 @@ export function FinanceStats() {
                                 <div>
                                     <p className="text-xs text-text-secondary">Total inscrits</p>
                                     <p className="text-xl font-bold text-text-main dark:text-white">{g.total_inscrits}</p>
-                                    <p className="text-[11px] text-text-secondary">{g.valides} val. • {g.pepinieres} pép.</p>
+                                    <p className="text-[11px] text-text-secondary">
+                                        {g.valides} val. • {g.pepinieres} pép.
+                                        {g.en_attente_finance > 0 ? ` • +${g.en_attente_finance} att. fin.` : ""}
+                                    </p>
                                 </div>
                             </div>
                         </Card>

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useAuth, useData } from "@/contexts";
 import { notify } from "@/components/ui/toast";
+import { isInSecretariatScope } from "@/lib/secretariat";
 import {
     getAbandonedAmount,
     getFinanceBadgeClasses,
@@ -51,8 +52,9 @@ export function FinanceDashboard() {
     }, [inscriptions]);
 
     const stats = useMemo(() => {
-        const dossiersPresident = inscriptions.filter((i) => i.chef_quartier_id);
-        const dossiersGuichet = inscriptions.filter((i) => !i.chef_quartier_id);
+        const confirmedInscriptions = inscriptions.filter(isInSecretariatScope);
+        const dossiersPresident = confirmedInscriptions.filter((i) => i.chef_quartier_id);
+        const dossiersGuichet = confirmedInscriptions.filter((i) => !i.chef_quartier_id);
 
         return {
             montantDedans: globalStats.montantDedans,
@@ -60,7 +62,7 @@ export function FinanceDashboard() {
             versementsEnAttente: globalStats.versementsEnAttente,
             dossiersEnAttente: inscriptions.filter(isFinanceValidationPending).length,
             dossiersSoldes: globalStats.paiementsComplets,
-            dedansPresident: dossiersPresident.reduce((acc, i) => acc + getFinanceCollectedAmount(i), 0),
+            dedansPresident: inscriptions.filter((i) => i.chef_quartier_id).reduce((acc, i) => acc + getFinanceCollectedAmount(i), 0),
             dedansGuichet: dossiersGuichet.reduce((acc, i) => acc + getFinanceCollectedAmount(i), 0),
             nbPresident: dossiersPresident.length,
             nbGuichet: dossiersGuichet.length,
@@ -144,7 +146,7 @@ export function FinanceDashboard() {
             icon: UserCheck,
             iconBg: "bg-purple-50 dark:bg-purple-900/20",
             iconColor: "text-purple-600 dark:text-purple-400",
-            description: stats.nbPresident + " dossiers",
+            description: stats.nbPresident + " dossiers confirmés" + (stats.dossiersEnAttente > 0 ? ` (+${stats.dossiersEnAttente} en attente)` : ""),
         },
         {
             title: "Au guichet (dedans)",

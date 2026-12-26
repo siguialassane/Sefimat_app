@@ -71,7 +71,7 @@ function buildMeetingSummaryText(stats, santeRecu) {
         `SYNTHÈSE RÉUNION SEFIMAP — ${fmtDateShort(stats.jour)} (vs ${fmtDateShort(stats.veille)})`,
         ``,
         `1. INSCRIPTIONS`,
-        `- Total cumulé : ${fmtNum(ins.total)} séminaristes (${fmtNum(ins.valides)} validés, ${fmtNum(ins.en_attente)} en attente)`,
+        `- Total confirmé : ${fmtNum(ins.total)} séminaristes (${fmtNum(ins.valides)} validés, ${fmtNum(ins.en_attente)} en attente Secrétariat${ins.en_attente_finance > 0 ? ` · +${fmtNum(ins.en_attente_finance)} en attente Finance` : ""})`,
         `- Aujourd'hui : +${fmtNum(ins.j_total)} (hier : ${fmtNum(ins.v_total)})`,
         `- Pépinières : ${fmtNum(ins.pepinieres)} (+${fmtNum(ins.j_pep)} aujourd'hui / ${fmtNum(ins.v_pep)} hier)`,
         `- Répartition : ${fmtNum(ins.hommes)} H / ${fmtNum(ins.femmes)} F | Présidents : ${fmtNum(ins.presidents)} / Présentiel : ${fmtNum(ins.presentiel)}`,
@@ -185,7 +185,7 @@ export function ReunionStatsPanel({ jour, refreshKey, santeCell }) {
     const highlights = [
         {
             tone: "info",
-            text: `Inscriptions : ${fmtNum(ins.total)} séminaristes au total (+${fmtNum(ins.j_total)} aujourd'hui vs ${fmtNum(ins.v_total)} hier), dont ${fmtNum(ins.pepinieres)} pépinières et ${fmtNum(ins.en_attente)} dossier(s) encore en attente de validation.`,
+            text: `Inscriptions : ${fmtNum(ins.total)} séminaristes confirmés (+${fmtNum(ins.j_total)} aujourd'hui vs ${fmtNum(ins.v_total)} hier), dont ${fmtNum(ins.pepinieres)} pépinières, ${fmtNum(ins.en_attente)} en attente Secrétariat${ins.en_attente_finance > 0 ? ` et ${fmtNum(ins.en_attente_finance)} dossier(s) président encore en attente Finance` : ""}.`,
         },
         {
             tone: "success",
@@ -389,8 +389,11 @@ export function ReunionStatsPanel({ jour, refreshKey, santeCell }) {
                 <Card className="p-4 sm:p-5 space-y-4">
                     <h2><Users size={18} />Inscriptions & Démographie</h2>
                     <div className="reunion-kv-list">
-                        <div><span>Total séminaristes</span><strong>{fmtNum(ins.total)}</strong></div>
-                        <div><span>Validés / En attente</span><strong>{fmtNum(ins.valides)} / {fmtNum(ins.en_attente)}</strong></div>
+                        <div><span>Séminaristes confirmés</span><strong>{fmtNum(ins.total)}</strong></div>
+                        <div><span>Validés / En attente Secrétariat</span><strong>{fmtNum(ins.valides)} / {fmtNum(ins.en_attente)}</strong></div>
+                        {ins.en_attente_finance > 0 && (
+                            <div><span>En attente validation Finance (hors total)</span><strong>+{fmtNum(ins.en_attente_finance)}</strong></div>
+                        )}
                         <div><span>Pépinières</span><strong>{fmtNum(ins.pepinieres)} ({pct(ins.pepinieres, ins.total)}%)</strong></div>
                         <div><span>Présidents de section</span><strong>{fmtNum(ins.presidents)} ({pct(ins.presidents, ins.total)}%)</strong></div>
                         <div><span>Inscriptions présentiel</span><strong>{fmtNum(ins.presentiel)} ({pct(ins.presentiel, ins.total)}%)</strong></div>
@@ -444,7 +447,7 @@ export function ReunionStatsPanel({ jour, refreshKey, santeCell }) {
                     </div>
                     <div className="space-y-2.5 pt-1">
                         {(sci.classes || []).map((cls) => (
-                            <div key={cls.id}>
+                            <div key={cls.nom}>
                                 <span className="report-between text-sm">
                                     <strong>{cls.nom}</strong>
                                     <span className="report-muted">{fmtNum(cls.effectif)} / {fmtNum(cls.capacite)} ({pct(cls.effectif, cls.capacite)}%)</span>
@@ -470,8 +473,8 @@ export function ReunionStatsPanel({ jour, refreshKey, santeCell }) {
                             <small className="font-semibold uppercase tracking-wide">Principales commissions</small>
                             <div className="reunion-chips">
                                 {mem.top_commissions.map((c) => (
-                                    <span key={c.nom} className="reunion-chip">
-                                        {c.nom} <strong>{fmtNum(c.total)}</strong>
+                                    <span key={c.commission || c.nom} className="reunion-chip">
+                                        {c.commission || c.nom} <strong>{fmtNum(c.nb ?? c.total)}</strong>
                                     </span>
                                 ))}
                             </div>

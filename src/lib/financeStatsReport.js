@@ -1,4 +1,5 @@
 import { REQUIRED_PAYMENT_AMOUNT } from "./finance.js";
+import { isInSecretariatScope } from "./secretariat.js";
 
 const fmt = (n) => `${Math.round(Number(n || 0)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")} FCFA`;
 const fmtNum = (n) => Math.round(Number(n || 0)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -39,11 +40,13 @@ function labelEtatPaiement(statutPaiement) {
 }
 
 export function computeFinanceStats({ inscriptions = [], paiements = [], chefsQuartier = [] }) {
-  const safeInscr = Array.isArray(inscriptions) ? inscriptions : [];
+  const allInscr = Array.isArray(inscriptions) ? inscriptions : [];
+  const safeInscr = allInscr.filter(isInSecretariatScope);
+  const pendingFinanceRaw = allInscr.filter((i) => !isInSecretariatScope(i));
   const safePaiem = Array.isArray(paiements) ? paiements : [];
   const safeChefs = Array.isArray(chefsQuartier) ? chefsQuartier : [];
   const chefById = new Map(safeChefs.map((c) => [c.id, c]));
-  const inscrById = new Map(safeInscr.map((i) => [i.id, i]));
+  const inscrById = new Map(allInscr.map((i) => [i.id, i]));
 
   // Index des montants paiements par inscription (validé / attente / refusé)
   const paiemByInscr = new Map();
@@ -79,6 +82,7 @@ export function computeFinanceStats({ inscriptions = [], paiements = [], chefsQu
 
   const g = {
     total_inscrits: safeInscr.length,
+    en_attente_finance: pendingFinanceRaw.length,
     valides: 0,
     en_attente: 0,
     pepinieres: 0,
