@@ -30,6 +30,7 @@ import {
 } from "@/lib/enqueteQuestions";
 import "./reporting.css";
 
+const ENQUETEUR_STORAGE_KEY = "sefimap_enqueteur_nom_v1";
 const pct = (pos, val) => (val > 0 ? `${((pos / val) * 100).toFixed(1).replace(".", ",")} %` : "—");
 
 function QuestionField({ question, answers, onSingle, onMulti, onOther, onText, disabled }) {
@@ -131,6 +132,14 @@ export function EnqueteSubstances() {
     const [answers, setAnswers] = useState({});
     const [saving, setSaving] = useState(false);
     const [submitted, setSubmitted] = useState(null);
+    const [agentModalOpen, setAgentModalOpen] = useState(false);
+    const [agentName, setAgentName] = useState(() => {
+        try {
+            return localStorage.getItem(ENQUETEUR_STORAGE_KEY) || "";
+        } catch {
+            return "";
+        }
+    });
 
     const [stats, setStats] = useState(null);
     const [loadingStats, setLoadingStats] = useState(false);
@@ -252,7 +261,7 @@ export function EnqueteSubstances() {
             return Boolean(String(v || "").trim());
         }).length;
 
-    const handleSubmit = async () => {
+    const handleRequestSubmit = () => {
         if (!selected) return;
         const missingRequired = ["q1", "q2", "q3", "q4", "q5"].filter((k) => !answers[k]);
         if (missingRequired.length > 0) {
@@ -261,6 +270,24 @@ export function EnqueteSubstances() {
             });
             setSectionIdx(0);
             return;
+        }
+        setAgentModalOpen(true);
+    };
+
+    const handleConfirmSubmit = async (e) => {
+        e.preventDefault();
+        if (!selected) return;
+        const cleanAgent = agentName.trim();
+        if (cleanAgent.length < 3) {
+            notify.warning("Veuillez saisir votre nom complet (3 caractères minimum).", {
+                title: "Nom requis",
+            });
+            return;
+        }
+        try {
+            localStorage.setItem(ENQUETEUR_STORAGE_KEY, cleanAgent);
+        } catch {
+            // ignore storage errors
         }
         setSaving(true);
         try {
@@ -271,6 +298,7 @@ export function EnqueteSubstances() {
                 classe: answers.q3 || null,
                 classe_autre: answers.q3 === "Autre" ? (answers.q3_autre || "").trim() || null : null,
                 reponses: answers,
+                saisi_par: cleanAgent,
             });
             if (error) {
                 if (error.code === "23505") {
@@ -278,12 +306,16 @@ export function EnqueteSubstances() {
                 }
                 throw error;
             }
+            const finishedId = selected.id;
+            setCandidates((prev) => prev.filter((p) => p.id !== finishedId));
             setSubmitted({
                 reference_id: selected.reference_id,
                 nom: selected.nom,
                 prenom: selected.prenom,
                 answeredCount,
+                saisiPar: cleanAgent,
             });
+            setAgentModalOpen(false);
             setSelected(null);
             setAnswers({});
             setSectionIdx(0);
@@ -608,7 +640,7 @@ export function EnqueteSubstances() {
                                     <Button
                                         type="button"
                                         disabled={saving}
-                                        onClick={handleSubmit}
+                                        onClick={handleRequestSubmit}
                                         className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
                                     >
                                         <Save className="h-4 w-4" />
@@ -620,6 +652,63 @@ export function EnqueteSubstances() {
                     </>
                 )}
             </div>
+
+            {/* Modal simple de récupération du nom complet de l'enquêteur avant enregistrement */}
+            {agentModalOpen && selected && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+                    onClick={() => !saving && setAgentModalOpen(false)}
+                >
+                    <Card
+                        className="w-full max-w-md p-5 sm:p-6 space-y-4 shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="space-y-1">
+                            <h2 className="text-lg font-bold text-text-main dark:text-white">
+                                Qui a saisi ce questionnaire ?
+                            </h2>
+                            <p className="text-xs text-text-secondary">
+                                Participant : <strong>{selected.nom} {selected.prenom}</strong> ({selected.reference_id})
+                            </p>
+                        </div>
+                        <form onSubmit={handleConfirmSubmit} className="space-y-4">
+                            <label className="block space-y-1.5">
+                                <span className="text-sm font-semibold text-text-main dark:text-white">
+                                    Votre nom complet
+                                </span>
+                                <Input
+                                    autoFocus
+                                    required
+                                    minLength={3}
+                                    maxLength={120}
+                                    disabled={saving}
+                                    value={agentName}
+                                    onChange={(e) => setAgentName(e.target.value)}
+                                    placeholder="Ex. Koné Moussa"
+                                />
+                            </label>
+                            <div className="flex justify-end gap-2 pt-1">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={saving}
+                                    onClick={() => setAgentModalOpen(false)}
+                                >
+                                    Annuler
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    disabled={saving}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2"
+                                >
+                                    <Save className="h-4 w-4" />
+                                    {saving ? "Enregistrement…" : "Confirmer et enregistrer"}
+                                </Button>
+                            </div>
+                        </form>
+                    </Card>
+                </div>
+            )}
         </main>
     );
 }

@@ -368,9 +368,9 @@ export function ReunionStatsPanel({ jour, refreshKey, santeCell }) {
                         <tr>
                             <td><strong>Enquête Prévention (10+ ans)</strong><small>Questionnaires remplis</small></td>
                             <td data-label="Aujourd'hui"><strong>{fmtNum(enq.j_repondants)}</strong></td>
-                            <td data-label="Hier">—</td>
-                            <td data-label="Évolution"><DeltaBadge today={null} yesterday={null} /></td>
-                            <td data-label="Cumul / État">{fmtNum(enq.total_repondants)} / {fmtNum(enq.eligibles)} éligibles</td>
+                            <td data-label="Hier">{fmtNum(enq.v_repondants)}</td>
+                            <td data-label="Évolution"><DeltaBadge today={enq.j_repondants} yesterday={enq.v_repondants} /></td>
+                            <td data-label="Cumul / État">{fmtNum(enq.total_repondants)} / {fmtNum(enq.eligibles)} ({pct(enq.total_repondants, enq.eligibles)}%)</td>
                         </tr>
                         <tr>
                             <td><strong>Rapports de cellules</strong><small>Suivi quotidien des 12 cellules</small></td>
@@ -483,19 +483,70 @@ export function ReunionStatsPanel({ jour, refreshKey, santeCell }) {
                 </Card>
             </div>
 
-            {/* Pied de synthèse Enquête & Santé */}
-            <Card className="p-4 sm:p-5">
-                <div className="reunion-kv-list">
-                    <div>
-                        <span className="inline-flex items-center gap-1.5"><ClipboardCheck size={15} />Enquête Prévention (10+ ans)</span>
-                        <strong>{fmtNum(enq.total_repondants)} / {fmtNum(enq.eligibles)} ({pct(enq.total_repondants, enq.eligibles)}%)</strong>
+            {/* Analyse Enquête Prévention (10+ ans) & Santé */}
+            <div className="reunion-grid">
+                <Card className="p-4 sm:p-5 space-y-4">
+                    <h2><ClipboardCheck size={18} />Enquête Prévention (10+ ans) — Analyse</h2>
+                    <div className="reunion-kv-list">
+                        <div>
+                            <span>Questionnaires saisis</span>
+                            <strong>{fmtNum(enq.total_repondants)} / {fmtNum(enq.eligibles)} ({pct(enq.total_repondants, enq.eligibles)}%)</strong>
+                        </div>
+                        <div>
+                            <span>Expérimentation déclarée (Q12)</span>
+                            <strong>{enq.q12_valides > 0 ? `${pct(enq.q12_positifs, enq.q12_valides)}% (${fmtNum(enq.q12_positifs)}/${fmtNum(enq.q12_valides)})` : "—"}</strong>
+                        </div>
+                        <div>
+                            <span>Usage récent 30 jours (Q15)</span>
+                            <strong>{enq.q15_valides > 0 ? `${pct(enq.q15_recent_positifs, enq.q15_valides)}% (${fmtNum(enq.q15_recent_positifs)}/${fmtNum(enq.q15_valides)})` : "—"}</strong>
+                        </div>
+                        <div>
+                            <span>Exposition milieu scolaire (Q8/Q9)</span>
+                            <strong>{enq.q8_q9_valides > 0 ? `${pct(enq.q8_q9_positifs, enq.q8_q9_valides)}% (${fmtNum(enq.q8_q9_positifs)}/${fmtNum(enq.q8_q9_valides)})` : "—"}</strong>
+                        </div>
+                        <div>
+                            <span>Propositions reçues (Q10)</span>
+                            <strong>{enq.q10_valides > 0 ? `${pct(enq.q10_positifs, enq.q10_valides)}% (${fmtNum(enq.q10_positifs)}/${fmtNum(enq.q10_valides)})` : "—"}</strong>
+                        </div>
+                        <div>
+                            <span>Consommation d&apos;alcool (Q16)</span>
+                            <strong>{enq.q16_valides > 0 ? `${pct(enq.q16_positifs, enq.q16_valides)}% (${fmtNum(enq.q16_positifs)}/${fmtNum(enq.q16_valides)})` : "—"}</strong>
+                        </div>
                     </div>
                     <div>
-                        <span className="inline-flex items-center gap-1.5"><HeartPulse size={15} />Cellule Santé ({fmtDateShort(stats.jour)})</span>
-                        <strong>{santeRecu ? "Rapport reçu" : "En attente de remontée"}{isRefVeille ? ` · Veille : ${REF_VEILLE_MALADES} cas` : ""}</strong>
+                        <span className="report-between text-sm">
+                            <span>Taux de couverture de l&apos;enquête</span>
+                            <strong>{pct(enq.total_repondants, enq.eligibles)}%</strong>
+                        </span>
+                        <progress value={enq.total_repondants || 0} max={Math.max(1, enq.eligibles || 1)} aria-label="Couverture enquête" />
                     </div>
-                </div>
-            </Card>
+                </Card>
+
+                <Card className="p-4 sm:p-5 space-y-4">
+                    <h2><HeartPulse size={18} />Saisies Enquête (qui a fait quoi) & Santé</h2>
+                    {(enq.par_enqueteur || []).length > 0 ? (
+                        <div className="space-y-2">
+                            <small className="font-semibold uppercase tracking-wide">Questionnaires saisis par enquêteur</small>
+                            <div className="reunion-chips">
+                                {enq.par_enqueteur.map((ag) => (
+                                    <span key={ag.nom} className="reunion-chip">
+                                        {ag.nom} <strong>{fmtNum(ag.total)}</strong>
+                                        {ag.j_total > 0 && <span className="report-muted">(+{fmtNum(ag.j_total)} auj.)</span>}
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    ) : (
+                        <p className="report-muted text-sm">Aucun questionnaire enregistré pour le moment.</p>
+                    )}
+                    <div className="reunion-kv-list pt-1">
+                        <div>
+                            <span>Cellule Santé ({fmtDateShort(stats.jour)})</span>
+                            <strong>{santeRecu ? "Rapport reçu" : "En attente de remontée"}{isRefVeille ? ` · Veille : ${REF_VEILLE_MALADES} cas` : ""}</strong>
+                        </div>
+                    </div>
+                </Card>
+            </div>
         </div>
     );
 }
