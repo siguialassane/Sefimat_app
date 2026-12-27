@@ -9,12 +9,42 @@ import { UserPlus, CheckCircle2, Clock, RotateCcw, ClipboardList } from "lucide-
 import { supabase } from "@/lib/supabase";
 import { notify } from "@/components/ui/toast";
 
+const VISITEUR_TYPES = [
+    {
+        id: "visiteur",
+        label: "Visiteur",
+        activeClass: "border-amber-500 bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
+        hoverClass: "hover:border-amber-300",
+    },
+    {
+        id: "seminariste",
+        label: "Séminariste",
+        activeClass: "border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
+        hoverClass: "hover:border-emerald-300",
+    },
+    {
+        id: "co",
+        label: "CO",
+        activeClass: "border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300",
+        hoverClass: "hover:border-purple-300",
+    },
+    {
+        id: "formateur",
+        label: "Formateur",
+        activeClass: "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300",
+        hoverClass: "hover:border-indigo-300",
+    },
+];
+
+const getTypeLabel = (id) => VISITEUR_TYPES.find((t) => t.id === id)?.label || "Visiteur";
+
 export function VisiteurForm() {
     const { addVisiteurLocal } = useOutletContext();
     const [nom, setNom] = useState("");
     const [prenom, setPrenom] = useState("");
     const [contact, setContact] = useState("");
     const [sexe, setSexe] = useState("");
+    const [typeVisiteur, setTypeVisiteur] = useState("visiteur");
     const [motif, setMotif] = useState("");
     const [saving, setSaving] = useState(false);
     const [created, setCreated] = useState(null);
@@ -52,10 +82,11 @@ export function VisiteurForm() {
                     prenom: prenomClean,
                     contact: contactClean,
                     sexe,
+                    type_visiteur: typeVisiteur || "visiteur",
                     motif: motif.trim() || null,
                     heure_entree: new Date().toISOString(),
                 })
-                .select("id, nom, prenom, contact, sexe, motif, heure_entree, heure_sortie")
+                .select("id, nom, prenom, contact, sexe, type_visiteur, motif, heure_entree, heure_sortie")
                 .single();
             if (error) throw error;
 
@@ -65,6 +96,7 @@ export function VisiteurForm() {
             setPrenom("");
             setContact("");
             setSexe("");
+            setTypeVisiteur("visiteur");
             setMotif("");
             notify.success(`Entrée de ${data.nom} ${data.prenom} enregistrée.`, {
                 title: "Visiteur enregistré",
@@ -104,7 +136,7 @@ export function VisiteurForm() {
                                     Entrée enregistrée !
                                 </h2>
                                 <p className="text-sm text-text-secondary mt-1">
-                                    {created.nom} {created.prenom} ({created.sexe === "homme" ? "Homme" : "Femme"}) • {created.contact}
+                                    {created.nom} {created.prenom} ({getTypeLabel(created.type_visiteur)} • {created.sexe === "homme" ? "Homme" : "Femme"}) • {created.contact}
                                 </p>
                             </div>
                             <div className="flex items-center gap-2 px-5 py-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
@@ -177,6 +209,26 @@ export function VisiteurForm() {
                                         maxLength={40}
                                         required
                                     />
+                                </div>
+
+                                <div className="space-y-2">
+                                    <Label>Catégorie *</Label>
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                        {VISITEUR_TYPES.map((opt) => (
+                                            <button
+                                                key={opt.id}
+                                                type="button"
+                                                onClick={() => setTypeVisiteur(opt.id)}
+                                                className={`py-3 px-3 rounded-xl border-2 text-sm font-semibold transition-all ${
+                                                    typeVisiteur === opt.id
+                                                        ? opt.activeClass
+                                                        : `border-border-light dark:border-border-dark text-text-secondary ${opt.hoverClass}`
+                                                }`}
+                                            >
+                                                {opt.label}
+                                            </button>
+                                        ))}
+                                    </div>
                                 </div>
 
                                 <div className="space-y-2">

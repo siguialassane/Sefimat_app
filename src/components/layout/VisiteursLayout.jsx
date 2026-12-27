@@ -41,7 +41,7 @@ export function VisiteursLayout() {
         try {
             const { data, error } = await supabase
                 .from("visiteurs")
-                .select("id, nom, prenom, contact, sexe, motif, heure_entree, heure_sortie")
+                .select("id, nom, prenom, contact, sexe, type_visiteur, motif, heure_entree, heure_sortie")
                 .order("heure_entree", { ascending: false })
                 .limit(1000);
             if (error) throw error;
@@ -87,7 +87,7 @@ export function VisiteursLayout() {
             .from("visiteurs")
             .update({ heure_sortie: nowIso })
             .eq("id", visiteur.id)
-            .select("id, nom, prenom, contact, sexe, motif, heure_entree, heure_sortie")
+            .select("id, nom, prenom, contact, sexe, type_visiteur, motif, heure_entree, heure_sortie")
             .single();
         if (error) {
             notify.error(error.message || "Impossible d'enregistrer la sortie.", { title: "Erreur" });

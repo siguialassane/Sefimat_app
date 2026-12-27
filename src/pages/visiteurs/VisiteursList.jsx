@@ -21,6 +21,17 @@ import {
 } from "lucide-react";
 import { isToday, isThisWeek } from "@/components/layout/VisiteursLayout";
 
+const TYPE_META = {
+    visiteur: { label: "Visiteur", cls: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" },
+    seminariste: { label: "Séminariste", cls: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300" },
+    co: { label: "CO", cls: "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300" },
+    formateur: { label: "Formateur", cls: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300" },
+};
+
+function getTypeMeta(type) {
+    return TYPE_META[type] || TYPE_META.visiteur;
+}
+
 function formatDateTime(iso) {
     if (!iso) return "—";
     const d = new Date(iso);
@@ -87,6 +98,13 @@ function VisiteurDetailModal({ visiteur, onClose, onSortie, busy }) {
                                 Sur site
                             </Badge>
                         )}
+                    </div>
+
+                    <div className="flex items-center justify-between py-2 border-b border-border-light dark:border-border-dark">
+                        <span className="text-text-secondary">Catégorie</span>
+                        <Badge className={getTypeMeta(visiteur.type_visiteur).cls}>
+                            {getTypeMeta(visiteur.type_visiteur).label}
+                        </Badge>
                     </div>
 
                     <div className="flex items-center justify-between py-2 border-b border-border-light dark:border-border-dark">
@@ -172,6 +190,7 @@ export function VisiteursList() {
     const [periode, setPeriode] = useState("today"); // today | week | all
     const [statut, setStatut] = useState("all"); // all | present | sorti
     const [sexe, setSexe] = useState("all"); // all | homme | femme
+    const [typeFilter, setTypeFilter] = useState("all"); // all | visiteur | seminariste | co | formateur
     const [search, setSearch] = useState("");
     const [busyId, setBusyId] = useState(null);
     const [selectedId, setSelectedId] = useState(null);
@@ -189,13 +208,14 @@ export function VisiteursList() {
             if (statut === "present" && v.heure_sortie) return false;
             if (statut === "sorti" && !v.heure_sortie) return false;
             if (sexe !== "all" && v.sexe !== sexe) return false;
+            if (typeFilter !== "all" && (v.type_visiteur || "visiteur") !== typeFilter) return false;
             if (q) {
                 const hay = `${v.nom || ""} ${v.prenom || ""} ${v.contact || ""} ${v.motif || ""}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
         });
-    }, [visiteurs, periode, statut, sexe, search]);
+    }, [visiteurs, periode, statut, sexe, typeFilter, search]);
 
     const pagination = usePagination(filtered, 15);
 
@@ -238,7 +258,7 @@ export function VisiteursList() {
             <div className="p-4 sm:p-8 max-w-4xl w-full mx-auto space-y-5">
                 {/* Filtres */}
                 <Card className="p-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                         <div className="relative">
                             <Search className="h-4 w-4 text-text-secondary absolute left-3 top-1/2 -translate-y-1/2" />
                             <Input
@@ -248,6 +268,13 @@ export function VisiteursList() {
                                 className="pl-9"
                             />
                         </div>
+                        <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                            <option value="all">Toutes catégories</option>
+                            <option value="visiteur">Visiteur</option>
+                            <option value="seminariste">Séminariste</option>
+                            <option value="co">CO</option>
+                            <option value="formateur">Formateur</option>
+                        </Select>
                         <Select value={periode} onChange={(e) => setPeriode(e.target.value)}>
                             <option value="today">Aujourd'hui</option>
                             <option value="week">Cette semaine</option>
