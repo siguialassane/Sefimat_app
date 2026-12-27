@@ -13,7 +13,27 @@ import "./reporting.css";
 
 const sessionKey = "sefimap-rapport-session";
 const pageSize = 6;
+const MIN_REPORT_DATE = "2026-12-24";
 const today = () => new Date().toISOString().slice(0, 10);
+
+function buildAvailableDays(maxDay) {
+    const end = maxDay < MIN_REPORT_DATE ? MIN_REPORT_DATE : maxDay;
+    const days = [];
+    const cur = new Date(`${MIN_REPORT_DATE}T12:00:00Z`);
+    const last = new Date(`${end}T12:00:00Z`);
+    while (cur <= last && days.length < 31) {
+        days.push(cur.toISOString().slice(0, 10));
+        cur.setUTCDate(cur.getUTCDate() + 1);
+    }
+    return days;
+}
+
+function shortDayLabel(iso, todayIso) {
+    if (iso === todayIso) return "Aujourd'hui";
+    const [, m, d] = iso.split("-");
+    const months = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+    return `${Number(d)} ${months[Number(m) - 1] || m}`;
+}
 async function call(name, args) {
     const { data, error } = await supabase.rpc(name, args);
     if (error || data?.erreur) throw new Error(data?.erreur || error.message);
@@ -83,6 +103,10 @@ export function CellReport() {
     const [active, setActive] = useState(false);
     const [password, setPassword] = useState("");
     const [report, setReport] = useState(null);
+    const [selectedDate, setSelectedDate] = useState(() => {
+        const t = today();
+        return t < MIN_REPORT_DATE ? MIN_REPORT_DATE : t;
+    });
     const [values, setValues] = useState({});
     const [section, setSection] = useState(0);
     const [page, setPage] = useState(0);
@@ -110,7 +134,7 @@ export function CellReport() {
     useEffect(() => {
         if (!token) return;
         let active = true;
-        call("rapport_journal", { action: "lire", token }).then(data => {
+        call("rapport_journal", { action: "lire", token, date_rapport: selectedDate }).then(data => {
             if (active) { setReport(data); setValues(data.champs); setSection(0); setPage(0); setError(""); }
         }).catch(e => {
             if (!active) return;
@@ -118,7 +142,7 @@ export function CellReport() {
             if (e.message.includes("Session expirée")) { sessionStorage.removeItem(sessionKey); setToken(""); }
         });
         return () => { active = false; };
-    }, [token, retry]);
+    }, [token, selectedDate, retry]);
     async function login(event) {
         event.preventDefault();
         setBusy(true); setError("");
@@ -175,11 +199,50 @@ export function CellReport() {
         else delete next[key];
         setValues(next);
     }
+    function changeDate(nextDate) {
+        if (!nextDate || nextDate === selectedDate) return;
+        const maxDate = today();
+        if (nextDate < MIN_REPORT_DATE || nextDate > maxDate) return;
+        if (dirty && !confirm("Changer de journée sans enregistrer vos modifications en cours ?")) return;
+        setSelectedDate(nextDate);
+    }
+    const todayIso = today();
+    const availableDays = buildAvailableDays(todayIso);
     return <Shell title={report.cellule} action={<ExitButton onClick={logout} disabled={busy}/>}>
         <div className="report-meta"><span><UserRound size={16}/>{report.nom}</span><span><CalendarDays size={16}/>{dateLabel(report.jour)}</span></div>
-        {report.jour !== today() && <Button variant="outline" onClick={() => {
-            if (!dirty || confirm("Ouvrir le nouveau jour sans enregistrer ?")) setRetry(retry + 1);
-        }}>Ouvrir le rapport du jour</Button>}
+        <Card className="p-4 space-y-3">
+            <div className="report-between flex-wrap gap-2">
+                <strong className="text-sm">Journée du rapport (à partir du 24 déc.)</strong>
+                <Input
+                    type="date"
+                    aria-label="Choisir la date du rapport"
+                    min={MIN_REPORT_DATE}
+                    max={todayIso}
+                    value={selectedDate}
+                    disabled={busy}
+                    onChange={e => changeDate(e.target.value)}
+                    className="w-auto max-w-[11rem]"
+                />
+            </div>
+            <div className="report-filters flex-wrap" role="group" aria-label="Accès rapide aux journées">
+                {availableDays.map(day => (
+                    <button
+                        key={day}
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={selectedDate === day}
+                        onClick={() => changeDate(day)}
+                    >
+                        {shortDayLabel(day, todayIso)}
+                    </button>
+                ))}
+            </div>
+            {report.jour !== todayIso && (
+                <p className="report-muted text-xs">
+                    Vous saisissez actuellement le rapport du <strong>{dateLabel(report.jour)}</strong>.
+                </p>
+            )}
+        </Card>
         <Card className="p-4 sm:p-5">
             <div className="report-between"><strong>Mon rapport</strong><span className="report-muted">{filled} / {total} champs saisis</span></div>
             <progress value={filled} max={total} aria-label="Champs saisis dans le rapport"/>
