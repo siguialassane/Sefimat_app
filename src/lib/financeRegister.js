@@ -1,7 +1,7 @@
 import { getFinanceCollectedAmount } from "./finance.js";
 
 const REFERENCE = 5000;
-export const FINANCE_HEADERS = ["Date de paiement", "Nom", "Prénom(s)", "N° matricule", "Genre", "Montant de référence", "Montant réellement payé", "Reste à payer", "Type de paiement", "Statut", "Lieu d’habitation", "N° du parent", "Observation / Motif / Mode"];
+export const FINANCE_HEADERS = ["Date de paiement", "Nom", "Prénom(s)", "N° matricule", "Genre", "Montant de référence", "Montant réellement payé", "Reste à payer", "Type de paiement", "Statut", "Lieu d’habitation", "N° du parent", "Observation / Motif / Mode", "VERIFICATION"];
 const MODES = { especes: "Espèces", mobile_money: "Mobile Money", virement: "Virement" };
 
 // Requêtes fraîches à chaque clic, sans réutiliser le cache ni les filtres de l'écran.
@@ -16,7 +16,7 @@ async function fetchPages(client, table, columns) {
 }
 export async function loadFinanceRegister(client) {
   const [inscriptions, payments] = await Promise.all([
-    fetchPages(client, "inscriptions", "id,nom,prenom,reference_id,sexe,montant_valide,montant_non_du,statut,statut_paiement,statut_workflow,lieu_habitation,numero_parent"),
+    fetchPages(client, "inscriptions", "id,nom,prenom,reference_id,sexe,montant_valide,montant_non_du,statut,statut_paiement,statut_workflow,lieu_habitation,numero_parent,verification_finance"),
     fetchPages(client, "paiements", "id,inscription_id,statut,montant,date_reception,date_paiement,created_at,mode_paiement,motif_refus"),
   ]);
   return buildFinanceRows(inscriptions, payments);
@@ -65,6 +65,7 @@ export function buildFinanceRows(inscriptions, payments) {
         i.lieu_habitation || "",
         i.numero_parent || "",
         observation,
+        i.verification_finance ? "OK" : "",
       ];
     });
 }
@@ -79,7 +80,7 @@ export async function createFinanceWorkbook(rows) {
   sheet.getRow(1).height = 28;
   const header = sheet.getRow(3); header.values = FINANCE_HEADERS; header.height = 35;
   header.eachCell(cell => { cell.font = { bold: true }; cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2F0D9" } }; cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true }; cell.border = { bottom: { style: "thin" } }; });
-  sheet.columns.forEach((column, index) => { column.width = [19,22,24,19,14,19,22,18,22,16,24,19,28][index]; });
+  sheet.columns.forEach((column, index) => { column.width = [19,22,24,19,14,19,22,18,22,16,24,19,28,16][index]; });
   for (const values of rows) { const row = sheet.addRow(values); row.height = 22; row.eachCell({ includeEmpty: true }, (cell, col) => { cell.alignment = { vertical: "middle" }; if ([6, 8, 10].includes(col)) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2F0D9" } }; }); }
   if (rows.length > 0) {
     const lastDataRow = rows.length + 3;
@@ -88,7 +89,7 @@ export async function createFinanceWorkbook(rows) {
       { formula: `SUM(F4:F${lastDataRow})` },
       { formula: `SUM(G4:G${lastDataRow})` },
       { formula: `SUM(H4:H${lastDataRow})` },
-      "", "", "", "", "Paiements refusés exclus",
+      "", "", "", "", "Paiements refusés exclus", "",
     ]);
     totalRow.height = 24;
     totalRow.eachCell({ includeEmpty: true }, (cell, col) => {
@@ -98,7 +99,7 @@ export async function createFinanceWorkbook(rows) {
       cell.border = { top: { style: "thin" }, bottom: { style: "thin" } };
     });
   }
-  sheet.autoFilter = { from: "A3", to: `M${Math.max(3, rows.length + 3)}` };
+  sheet.autoFilter = { from: "A3", to: `N${Math.max(3, rows.length + 3)}` };
   [6, 7, 8].forEach(n => { sheet.getColumn(n).numFmt = '#,##0'; });
   return workbook.xlsx.writeBuffer();
 }

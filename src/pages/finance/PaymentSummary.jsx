@@ -13,6 +13,8 @@ import {
     FileSpreadsheet,
     FileText,
     RefreshCw,
+    CheckCircle2,
+    Circle,
 } from "lucide-react";
 import { useData } from "@/contexts";
 import { notify } from "@/components/ui/toast";
@@ -38,7 +40,39 @@ export function PaymentSummary() {
     const [filters, setFilters] = useState({
         statut_paiement: "",
         chef_quartier: "",
+        verification: "",
     });
+    const [verifOverrides, setVerifOverrides] = useState({});
+    const [togglingId, setTogglingId] = useState(null);
+
+    const isVerified = (inscription) => {
+        if (Object.prototype.hasOwnProperty.call(verifOverrides, inscription.id)) {
+            return verifOverrides[inscription.id];
+        }
+        return Boolean(inscription.verification_finance);
+    };
+
+    const toggleVerification = async (inscription) => {
+        const nextVal = !isVerified(inscription);
+        setTogglingId(inscription.id);
+        setVerifOverrides((prev) => ({ ...prev, [inscription.id]: nextVal }));
+        try {
+            const { error } = await supabase
+                .from("inscriptions")
+                .update({ verification_finance: nextVal })
+                .eq("id", inscription.id);
+            if (error) throw error;
+        } catch (error) {
+            setVerifOverrides((prev) => {
+                const copy = { ...prev };
+                delete copy[inscription.id];
+                return copy;
+            });
+            notify.error(error.message || "Impossible de mettre à jour la vérification.");
+        } finally {
+            setTogglingId(null);
+        }
+    };
 
     const totals = useMemo(() => {
         const totalCollecte = inscriptions.reduce((acc, i) => acc + getFinanceCollectedAmount(i), 0);
@@ -58,13 +92,20 @@ export function PaymentSummary() {
 
     const filteredInscriptions = useMemo(() => {
         return inscriptions.filter((i) => {
-            const matchesSearch = `${i.nom} ${i.prenom}`.toLowerCase().includes(searchTerm.toLowerCase());
+            const matchesSearch = `${i.nom} ${i.prenom} ${i.reference_id || ""}`.toLowerCase().includes(searchTerm.toLowerCase());
 
             const matchesStatut = !filters.statut_paiement || getFinanceStatusKey(i) === filters.statut_paiement;
             const matchesChef = !filters.chef_quartier || i.chef_quartier?.id === filters.chef_quartier;
-            return matchesSearch && matchesStatut && matchesChef;
+            const checked = Object.prototype.hasOwnProperty.call(verifOverrides, i.id)
+                ? verifOverrides[i.id]
+                : Boolean(i.verification_finance);
+            const matchesVerif =
+                !filters.verification ||
+                (filters.verification === "ok" && checked) ||
+                (filters.verification === "non" && !checked);
+            return matchesSearch && matchesStatut && matchesChef && matchesVerif;
         });
-    }, [inscriptions, searchTerm, filters]);
+    }, [inscriptions, searchTerm, filters, verifOverrides]);
 
     const pagination = usePagination(filteredInscriptions, 15);
 
@@ -269,13 +310,13 @@ export function PaymentSummary() {
                     </div>
 
                     <Card className="p-5">
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                             <div>
                                 <Label className="mb-1.5 block text-xs">Recherche</Label>
                                 <div className="relative">
                                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
                                     <Input
-                                        placeholder="Nom ou prénom..."
+                                        placeholder="Nom, prénom ou SEFI-..."
                                         value={searchTerm}
                                         onChange={(e) => setSearchTerm(e.target.value)}
                                         className="pl-10"
@@ -315,6 +356,19 @@ export function PaymentSummary() {
                                     ))}
                                 </Select>
                             </div>
+                            <div>
+                                <Label className="mb-1.5 block text-xs">Vérification interne</Label>
+                                <Select
+                                    value={filters.verification}
+                                    onChange={(e) =>
+                                        setFilters({ ...filters, verification: e.target.value })
+                                    }
+                                >
+                                    <option value="">Tous</option>
+                                    <option value="ok">Validés (OK)</option>
+                                    <option value="non">Non validés</option>
+                                </Select>
+                            </div>
                         </div>
                     </Card>
 
@@ -338,6 +392,7 @@ export function PaymentSummary() {
                                                 <th className="p-4 font-semibold text-text-main dark:text-white text-center">Reste dû</th>
                                                 <th className="p-4 font-semibold text-text-main dark:text-white text-center">Statut</th>
                                                 <th className="p-4 font-semibold text-text-main dark:text-white">Date</th>
+                                                <th className="p-4 font-semibold text-text-main dark:text-white text-center">Valider</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-border-light dark:divide-border-dark">
@@ -391,6 +446,37 @@ export function PaymentSummary() {
                                                         </td>
                                                         <td className="p-4 text-text-secondary text-sm">
                                                             {new Date(inscription.created_at).toLocaleDateString("fr-FR")}
+                                                        </td>
+                                                        <td className="p-4 text-center">
+                                                            {(() => {
+                                                                const checked = isVerified(inscription);
+                                                                return (
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={togglingId === inscription.id}
+                                                                        onClick={() => toggleVerification(inscription)}
+                                                                        title={checked ? "Validé (OK) — cliquer pour annuler" : "Non validé — cliquer pour marquer OK"}
+                                                                        className={
+                                                                            "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors border " +
+                                                                            (checked
+                                                                                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25"
+                                                                                : "border-border-light dark:border-border-dark text-text-secondary hover:bg-gray-100 dark:hover:bg-white/10")
+                                                                        }
+                                                                    >
+                                                                        {checked ? (
+                                                                            <>
+                                                                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                                                                OK
+                                                                            </>
+                                                                        ) : (
+                                                                            <>
+                                                                                <Circle className="h-3.5 w-3.5 opacity-60" />
+                                                                                Non validé
+                                                                            </>
+                                                                        )}
+                                                                    </button>
+                                                                );
+                                                            })()}
                                                         </td>
                                                     </tr>
                                                 );
