@@ -175,8 +175,8 @@ export function CellReport() {
                 <Input type="tel" autoComplete="tel" placeholder="Ex. 05 00 00 00 00" required value={phone} readOnly={!!name} onChange={e => setPhone(e.target.value)} />
             </label>
             {name && <div className="report-identity"><UserRound size={20}/><div><strong>{name}</strong><small>{cell}</small></div></div>}
-            {name && <label>{active ? "Mot de passe" : "Créez votre mot de passe"}
-                <Input required type="password" minLength={active ? 1 : 8} autoComplete={active ? "current-password" : "new-password"} value={password} onChange={e => setPassword(e.target.value)} />
+            {name && <label>{active ? "Mot de passe" : "Créez votre mot de passe (4 caractères min.)"}
+                <Input required type="password" minLength={active ? 1 : 4} placeholder={active ? "" : "Ex. 1234"} autoComplete={active ? "current-password" : "new-password"} value={password} onChange={e => setPassword(e.target.value)} />
             </label>}
         </AccessForm>
         {name && <button type="button" className="report-link" onClick={() => {setName("");setPassword("");setError("");}}>Modifier le numéro</button>}
