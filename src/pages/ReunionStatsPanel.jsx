@@ -95,7 +95,7 @@ function buildMeetingSummaryText(stats, santeRecu) {
         ``,
         `6. CELLULE SCIENTIFIQUE & ENQUÊTE`,
         `- Tests d'entrée saisis : ${fmtNum(sci.total_notes)} / ${fmtNum(sci.eligibles)} (${pct(sci.total_notes, sci.eligibles)}%) — Aujourd'hui : +${fmtNum(sci.j_notes)} (hier : ${fmtNum(sci.v_notes)})`,
-        `- Enquête Prévention (12+ ans) : ${fmtNum(enq.total_repondants)} / ${fmtNum(enq.eligibles)} répondants`,
+        `- Enquête Prévention (10+ ans) : ${fmtNum(enq.total_repondants)} / ${fmtNum(enq.eligibles)} répondants`,
     ];
     return lines.join("\n");
 }
@@ -366,7 +366,7 @@ export function ReunionStatsPanel({ jour, refreshKey, santeCell }) {
                             <td data-label="Cumul / État">{fmtNum(sci.total_notes)} / {fmtNum(sci.eligibles)} ({tauxEval}%)</td>
                         </tr>
                         <tr>
-                            <td><strong>Enquête Prévention (12+ ans)</strong><small>Questionnaires remplis</small></td>
+                            <td><strong>Enquête Prévention (10+ ans)</strong><small>Questionnaires remplis</small></td>
                             <td data-label="Aujourd'hui"><strong>{fmtNum(enq.j_repondants)}</strong></td>
                             <td data-label="Hier">—</td>
                             <td data-label="Évolution"><DeltaBadge today={null} yesterday={null} /></td>
@@ -487,7 +487,7 @@ export function ReunionStatsPanel({ jour, refreshKey, santeCell }) {
             <Card className="p-4 sm:p-5">
                 <div className="reunion-kv-list">
                     <div>
-                        <span className="inline-flex items-center gap-1.5"><ClipboardCheck size={15} />Enquête Prévention (12+ ans)</span>
+                        <span className="inline-flex items-center gap-1.5"><ClipboardCheck size={15} />Enquête Prévention (10+ ans)</span>
                         <strong>{fmtNum(enq.total_repondants)} / {fmtNum(enq.eligibles)} ({pct(enq.total_repondants, enq.eligibles)}%)</strong>
                     </div>
                     <div>

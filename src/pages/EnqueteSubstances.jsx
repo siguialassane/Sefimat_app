@@ -136,7 +136,7 @@ export function EnqueteSubstances() {
     const [loadingStats, setLoadingStats] = useState(false);
     const tabsRef = useRef(null);
 
-    // Recherche debouncée des séminaristes >= 12 ans
+    // Recherche debouncée des séminaristes >= 10 ans
     useEffect(() => {
         if (selected || mode !== "form") return;
         let active = true;
@@ -305,7 +305,7 @@ export function EnqueteSubstances() {
                     <Logo className="h-9 w-9" />
                     <div className="mr-auto">
                         <strong>SEFIMAP</strong>
-                        <small>Enquête Prévention (12 ans et +)</small>
+                        <small>Enquête Prévention (10 ans et +)</small>
                     </div>
                     <div className="flex items-center gap-1.5">
                         <Button
@@ -360,7 +360,7 @@ export function EnqueteSubstances() {
                                         </strong>
                                     </Card>
                                     <Card>
-                                        <small>Taux de participation (12+ ans)</small>
+                                        <small>Taux de participation (10+ ans)</small>
                                         <strong>{pct(stats.total_repondants, stats.total_eligibles)}</strong>
                                     </Card>
                                     <Card>
@@ -429,7 +429,7 @@ export function EnqueteSubstances() {
                         <div>
                             <h1>Questionnaire d'enquête</h1>
                             <p className="report-muted mt-1">
-                                Usage des drogues et substances psychoactives en milieu scolaire — réservé aux séminaristes de <strong>12 ans et plus</strong>.
+                                Usage des drogues et substances psychoactives en milieu scolaire — réservé aux séminaristes de <strong>10 ans et plus</strong>.
                             </p>
                         </div>
 
@@ -437,7 +437,7 @@ export function EnqueteSubstances() {
                             <div className="flex items-start gap-2.5 text-xs sm:text-sm text-text-secondary bg-emerald-50/70 dark:bg-emerald-900/20 p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800">
                                 <ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
                                 <p>
-                                    Identifiez d'abord le séminariste (<strong>12 ans et +</strong>) par son <strong>nom</strong> ou son <strong>code SEFI</strong>. Ses informations générales seront pré-remplies automatiquement. Pour les questions sensibles, l'option <em>« Je préfère ne pas répondre »</em> est toujours disponible.
+                                    Identifiez d'abord le séminariste (<strong>10 ans et +</strong>) par son <strong>nom</strong> ou son <strong>code SEFI</strong>. Ses informations générales seront pré-remplies automatiquement. Pour les questions sensibles, l'option <em>« Je préfère ne pas répondre »</em> est toujours disponible.
                                 </p>
                             </div>
 
@@ -454,7 +454,7 @@ export function EnqueteSubstances() {
                                 <p className="text-sm text-text-secondary py-6 text-center">Recherche en cours…</p>
                             ) : candidates.length === 0 ? (
                                 <p className="text-sm text-text-secondary py-6 text-center">
-                                    Aucun séminariste de 12 ans et plus trouvé pour cette recherche.
+                                    Aucun séminariste de 10 ans et plus trouvé pour cette recherche.
                                 </p>
                             ) : (
                                 <div className="divide-y divide-border-light dark:divide-border-dark max-h-[420px] overflow-y-auto rounded-xl border border-border-light dark:border-border-dark">
