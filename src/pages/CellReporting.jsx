@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { ArrowRight, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, LogOut, Save, UserRound } from "lucide-react";
+import { ArrowRight, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Eye, LogOut, Pencil, Save, UserRound } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -108,6 +108,7 @@ export function CellReport() {
         return t < MIN_REPORT_DATE ? MIN_REPORT_DATE : t;
     });
     const [values, setValues] = useState({});
+    const [viewMode, setViewMode] = useState("edit"); // edit | summary
     const [section, setSection] = useState(0);
     const [page, setPage] = useState(0);
     const [busy, setBusy] = useState(false);
@@ -208,6 +209,15 @@ export function CellReport() {
     }
     const todayIso = today();
     const availableDays = buildAvailableDays(todayIso);
+    const dayCounts = new Map((report.jours_remplis || []).map(item => [item.jour, item.nb]));
+    const filledSections = sections
+        .map((s, idx) => ({
+            index: idx,
+            title: s.title,
+            fields: s.fields.filter(f => Boolean(values[f.key])),
+        }))
+        .filter(s => s.fields.length > 0);
+
     return <Shell title={report.cellule} action={<ExitButton onClick={logout} disabled={busy}/>}>
         <div className="report-meta"><span><UserRound size={16}/>{report.nom}</span><span><CalendarDays size={16}/>{dateLabel(report.jour)}</span></div>
         <Card className="p-4 space-y-3">
@@ -225,24 +235,87 @@ export function CellReport() {
                 />
             </div>
             <div className="report-filters flex-wrap" role="group" aria-label="Accès rapide aux journées">
-                {availableDays.map(day => (
-                    <button
-                        key={day}
-                        type="button"
-                        disabled={busy}
-                        aria-pressed={selectedDate === day}
-                        onClick={() => changeDate(day)}
-                    >
-                        {shortDayLabel(day, todayIso)}
-                    </button>
-                ))}
+                {availableDays.map(day => {
+                    const savedCount = day === report.jour ? filled : (dayCounts.get(day) || 0);
+                    return (
+                        <button
+                            key={day}
+                            type="button"
+                            disabled={busy}
+                            aria-pressed={selectedDate === day}
+                            onClick={() => changeDate(day)}
+                        >
+                            {shortDayLabel(day, todayIso)}
+                            {savedCount > 0 && <span className="text-xs opacity-80">({savedCount})</span>}
+                        </button>
+                    );
+                })}
             </div>
             {report.jour !== todayIso && (
                 <p className="report-muted text-xs">
-                    Vous saisissez actuellement le rapport du <strong>{dateLabel(report.jour)}</strong>.
+                    Vous consultez / modifiez le rapport du <strong>{dateLabel(report.jour)}</strong>. Toute modification peut être enregistrée à tout moment.
                 </p>
             )}
         </Card>
+        <nav className="report-tabs monitor-tabs" aria-label="Mode d'affichage du rapport">
+            <button type="button" aria-pressed={viewMode === "edit"} onClick={() => setViewMode("edit")}>
+                <Pencil size={16}/>Saisir / Modifier
+            </button>
+            <button type="button" aria-pressed={viewMode === "summary"} onClick={() => setViewMode("summary")}>
+                <Eye size={16}/>Consulter mes saisies {filled > 0 && <span>{filled}</span>}
+            </button>
+        </nav>
+        {viewMode === "summary" ? (
+            <div className="space-y-4">
+                <Card className="p-4 sm:p-5 space-y-2">
+                    <div className="report-between flex-wrap gap-2">
+                        <div>
+                            <h2>Résumé de mes saisies — {dateLabel(report.jour)}</h2>
+                            <p className="report-muted text-sm">
+                                {filled} / {total} champs renseignés{report.modification ? ` · Dernier enregistrement le ${stamp(report.modification)}` : ""}
+                            </p>
+                        </div>
+                        <Button type="button" variant="outline" onClick={() => setViewMode("edit")}>
+                            <Pencil size={15}/>Modifier ce rapport
+                        </Button>
+                    </div>
+                </Card>
+                {filledSections.length === 0 ? (
+                    <Card className="p-5 space-y-3">
+                        <p className="report-muted">Aucune information saisie pour le {dateLabel(report.jour)} pour le moment.</p>
+                        <Button type="button" onClick={() => setViewMode("edit")}>
+                            <Pencil size={15}/>Commencer la saisie
+                        </Button>
+                    </Card>
+                ) : filledSections.map(sec => (
+                    <Card key={sec.index} className="p-4 sm:p-5 space-y-3">
+                        <div className="report-between flex-wrap gap-2">
+                            <h2>{sec.title}</h2>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                    setViewMode("edit");
+                                    goTo(sec.index, 0);
+                                }}
+                            >
+                                <Pencil size={14}/>Modifier
+                            </Button>
+                        </div>
+                        <dl className="report-answers">
+                            {sec.fields.map(field => (
+                                <div key={field.key}>
+                                    <dt>{field.row && <small>{field.row}</small>}{field.label}</dt>
+                                    <dd>{values[field.key]}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </Card>
+                ))}
+            </div>
+        ) : (
+            <>
         <Card className="p-4 sm:p-5">
             <div className="report-between"><strong>Mon rapport</strong><span className="report-muted">{filled} / {total} champs saisis</span></div>
             <progress value={filled} max={total} aria-label="Champs saisis dans le rapport"/>
@@ -286,6 +359,8 @@ export function CellReport() {
                 </div>
             </div>
         </form>
+            </>
+        )}
     </Shell>;
 }
 
