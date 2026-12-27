@@ -11,7 +11,7 @@ import {
     FileText,
     FileSpreadsheet,
     CheckCircle,
-    Download,
+    Phone,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { applySecretariatScope } from "@/lib/secretariat";
@@ -222,6 +222,131 @@ export function Exports() {
         return run();
     };
 
+    const handleExportParentContactsPdf = async () => {
+        setIsExporting("pdf-parents");
+        try {
+            let query = supabase
+                .from("inscriptions")
+                .select("id, nom, prenom, numero_parent, numero_urgence")
+                .order("nom", { ascending: true })
+                .order("prenom", { ascending: true });
+
+            query = applySecretariatScope(query);
+
+            const { data, error } = await query;
+            if (error) throw error;
+
+            if (!data || data.length === 0) {
+                notify.warning("Aucun séminariste à exporter.", { title: "Export vide" });
+                return;
+            }
+
+            const rows = [...data].sort((a, b) =>
+                `${a.nom || ""} ${a.prenom || ""}`.trim().localeCompare(`${b.nom || ""} ${b.prenom || ""}`.trim(), "fr")
+            );
+
+            const { default: jsPDF } = await import("jspdf");
+            const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+            const pageWidth = doc.internal.pageSize.getWidth(); // 210
+            const pageHeight = doc.internal.pageSize.getHeight(); // 297
+            const margin = 12;
+            const tableWidth = pageWidth - margin * 2; // 186
+            const colNumW = 18;
+            const colContactW = 58;
+            const colNameW = tableWidth - colNumW - colContactW; // 110
+            const rowH = 7.5;
+
+            const sanitize = (text) =>
+                String(text ?? "")
+                    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+                    .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+                    .replace(/[\u2013\u2014]/g, "-")
+                    .replace(/\u00A0/g, " ");
+
+            let y = 16;
+
+            const drawTitle = () => {
+                doc.setFont("helvetica", "bold");
+                doc.setFontSize(14);
+                doc.setTextColor(15, 23, 42);
+                doc.text("SEFIMAP — Liste des séminaristes et contacts des parents", margin, y);
+                y += 6;
+                doc.setFont("helvetica", "normal");
+                doc.setFontSize(9);
+                doc.setTextColor(80, 90, 100);
+                doc.text(`Total : ${rows.length} séminaristes  •  Généré le ${new Date().toLocaleString("fr-FR")}`, margin, y);
+                y += 7;
+            };
+
+            const drawHeader = () => {
+                doc.setFillColor(8, 119, 57);
+                doc.rect(margin, y, tableWidth, 8.5, "F");
+                doc.setTextColor(255, 255, 255);
+                doc.setFont("helvetica", "bold");
+                doc.setFontSize(9.5);
+                doc.text("N°", margin + colNumW / 2, y + 5.6, { align: "center" });
+                doc.text("Nom et Prénom du séminariste", margin + colNumW + 3, y + 5.6);
+                doc.text("Contact du parent", margin + colNumW + colNameW + 3, y + 5.6);
+                y += 8.5;
+            };
+
+            drawTitle();
+            drawHeader();
+
+            rows.forEach((item, idx) => {
+                if (y + rowH > pageHeight - 16) {
+                    doc.addPage();
+                    y = 14;
+                    drawHeader();
+                }
+
+                if (idx % 2 === 1) {
+                    doc.setFillColor(244, 248, 245);
+                    doc.rect(margin, y, tableWidth, rowH, "F");
+                }
+
+                doc.setDrawColor(225, 232, 228);
+                doc.setLineWidth(0.2);
+                doc.line(margin, y + rowH, margin + tableWidth, y + rowH);
+
+                const fullName = sanitize(`${item.nom || ""} ${item.prenom || ""}`.trim().toLocaleUpperCase("fr"));
+                const contact = sanitize((item.numero_parent || "").trim() || (item.numero_urgence || "").trim() || "—");
+
+                doc.setTextColor(20, 25, 30);
+                doc.setFont("helvetica", "bold");
+                doc.setFontSize(9);
+                doc.text(String(idx + 1), margin + colNumW / 2, y + 5.1, { align: "center" });
+
+                doc.setFont("helvetica", "normal");
+                const nameText = doc.splitTextToSize(fullName || "—", colNameW - 5)[0] || "—";
+                doc.text(nameText, margin + colNumW + 3, y + 5.1);
+
+                doc.setFont("helvetica", "bold");
+                const contactText = doc.splitTextToSize(contact, colContactW - 5)[0] || "—";
+                doc.text(contactText, margin + colNumW + colNameW + 3, y + 5.1);
+
+                y += rowH;
+            });
+
+            const totalPages = doc.internal.getNumberOfPages();
+            for (let p = 1; p <= totalPages; p += 1) {
+                doc.setPage(p);
+                doc.setFont("helvetica", "normal");
+                doc.setFontSize(8);
+                doc.setTextColor(110, 120, 130);
+                doc.text(`Page ${p} / ${totalPages}`, pageWidth - margin, pageHeight - 8, { align: "right" });
+            }
+
+            doc.save(`liste_contacts_parents_${new Date().toISOString().split("T")[0]}.pdf`);
+            notify.success(`PDF généré avec ${rows.length} séminaristes (3 colonnes).`, { title: "Export terminé" });
+        } catch (error) {
+            console.error("Erreur export PDF contacts parents:", error);
+            notify.error(error.message || "Erreur lors de l'export PDF", { title: "Export impossible" });
+        } finally {
+            setIsExporting(null);
+        }
+    };
+
     useEffect(() => {
         async function loadChefsQuartier() {
             try {
@@ -376,6 +501,41 @@ export function Exports() {
                                 <FileSpreadsheet className="h-5 w-5" />
                             )}
                             Télécharger CSV
+                        </Button>
+                    </div>
+                </CardContent>
+            </Card>
+
+            {/* Card 1B: Liste PDF 3 colonnes (N°, Nom séminariste, Contact parent) */}
+            <Card className="mb-8 overflow-hidden">
+                <CardContent className="p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+                    <div className="flex flex-col gap-2 max-w-2xl">
+                        <div className="flex items-center gap-3 mb-1">
+                            <div className="p-2 bg-emerald-500/10 rounded-lg">
+                                <Phone className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+                            </div>
+                            <h2 className="text-text-main dark:text-white text-xl font-bold leading-tight">
+                                Liste séminaristes &amp; contacts parents (PDF)
+                            </h2>
+                        </div>
+                        <p className="text-text-secondary dark:text-gray-400 text-sm md:text-base">
+                            Téléchargez un PDF A4 simplifié en <strong>3 colonnes</strong> uniquement :{" "}
+                            <strong>N°</strong>, <strong>Nom du séminariste</strong> et{" "}
+                            <strong>Contact du parent</strong> (classé par ordre alphabétique).
+                        </p>
+                    </div>
+                    <div className="flex shrink-0">
+                        <Button
+                            className="gap-2"
+                            onClick={handleExportParentContactsPdf}
+                            disabled={isExporting !== null}
+                        >
+                            {isExporting === "pdf-parents" ? (
+                                <span className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                            ) : (
+                                <FileText className="h-5 w-5" />
+                            )}
+                            Télécharger PDF (3 colonnes)
                         </Button>
                     </div>
                 </CardContent>
