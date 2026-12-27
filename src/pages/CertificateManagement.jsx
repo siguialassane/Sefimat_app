@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronUp, Download, Files, RotateCcw, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Building2, CheckCircle2, Download, RotateCcw, Search } from "lucide-react";
 import { useData } from "@/contexts";
 import { supabase } from "@/lib/supabase";
 import { isInSecretariatScope } from "@/lib/secretariat";
 import {
-    CERTIFICATE_BATCH_SIZE,
     formatCertificateName,
     generateCertificatesPdf,
 } from "@/lib/certificatePdf";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { notify } from "@/components/ui/toast";
 
 const STORAGE_KEY = "sefimap_certificats_telecharges_v1";
@@ -29,16 +29,25 @@ function loadDownloadedMap() {
     }
 }
 
+function slugify(value) {
+    return String(value || "groupe")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-zA-Z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .toLowerCase() || "groupe";
+}
+
 export function CertificateManagement() {
-    const { inscriptions } = useData();
+    const { inscriptions, dortoirs } = useData();
     const [type, setType] = useState("participant");
     const [members, setMembers] = useState([]);
     const [search, setSearch] = useState("");
     const [statusFilter, setStatusFilter] = useState("all");
+    const [groupFilter, setGroupFilter] = useState("all");
     const [selectedId, setSelectedId] = useState(null);
     const [generating, setGenerating] = useState(false);
-    const [activeBatchIndex, setActiveBatchIndex] = useState(null);
-    const [showBatches, setShowBatches] = useState(false);
+    const [activeGroupKey, setActiveGroupKey] = useState(null);
     const [downloadedMap, setDownloadedMap] = useState(loadDownloadedMap);
 
     useEffect(() => {
@@ -50,6 +59,29 @@ export function CertificateManagement() {
         });
         return () => { active = false; };
     }, []);
+
+    const dortoirNameById = useMemo(() => {
+        const map = new Map();
+        for (const d of dortoirs || []) {
+            map.set(d.id, d.nom);
+        }
+        return map;
+    }, [dortoirs]);
+
+    const emptyGroupLabel = type === "membre" ? "Sans commission" : "Sans dortoir";
+    const groupNoun = type === "membre" ? "commission" : "dortoir";
+    const groupNounPlural = type === "membre" ? "commissions" : "dortoirs";
+
+    const getGroupName = useCallback((person) => {
+        if (type === "membre") {
+            return (person.commission || "").trim() || "Sans commission";
+        }
+        return (
+            person.dortoir?.nom ||
+            (person.dortoir_id ? dortoirNameById.get(person.dortoir_id) : "") ||
+            "Sans dortoir"
+        );
+    }, [type, dortoirNameById]);
 
     const people = useMemo(() => {
         const base = type === "membre"
@@ -68,27 +100,37 @@ export function CertificateManagement() {
         [people, downloadedSet]
     );
 
-    const remainingPeople = useMemo(
-        () => people.filter((p) => !downloadedSet.has(p.id)),
-        [people, downloadedSet]
-    );
+    const remainingCount = Math.max(0, people.length - downloadedCount);
 
-    const batches = useMemo(() => {
-        const list = [];
-        for (let i = 0; i < people.length; i += CERTIFICATE_BATCH_SIZE) {
-            const slice = people.slice(i, i + CERTIFICATE_BATCH_SIZE);
-            const done = slice.filter((p) => downloadedSet.has(p.id)).length;
-            list.push({
-                index: list.length,
-                start: i + 1,
-                end: i + slice.length,
-                people: slice,
-                done,
-                complete: slice.length > 0 && done === slice.length,
-            });
+    const groups = useMemo(() => {
+        const map = new Map();
+        for (const person of people) {
+            const name = getGroupName(person);
+            if (!map.has(name)) map.set(name, []);
+            map.get(name).push(person);
         }
-        return list;
-    }, [people, downloadedSet]);
+        return Array.from(map.entries())
+            .sort(([a], [b]) => {
+                if (a === emptyGroupLabel) return 1;
+                if (b === emptyGroupLabel) return -1;
+                return a.localeCompare(b, "fr");
+            })
+            .map(([name, list]) => {
+                const done = list.filter((p) => downloadedSet.has(p.id)).length;
+                return {
+                    key: name,
+                    name,
+                    people: list,
+                    done,
+                    complete: list.length > 0 && done === list.length,
+                };
+            });
+    }, [people, getGroupName, emptyGroupLabel, downloadedSet]);
+
+    const nextPendingGroup = useMemo(
+        () => groups.find((g) => !g.complete) || null,
+        [groups]
+    );
 
     const filtered = useMemo(() => {
         const q = search.trim().toLocaleLowerCase("fr");
@@ -96,11 +138,13 @@ export function CertificateManagement() {
             const isDone = downloadedSet.has(person.id);
             if (statusFilter === "done" && !isDone) return false;
             if (statusFilter === "todo" && isDone) return false;
+            const grp = getGroupName(person);
+            if (groupFilter !== "all" && grp !== groupFilter) return false;
             if (!q) return true;
-            const hay = `${person.nom || ""} ${person.prenom || ""} ${person.reference_id || ""} ${person.commission || ""}`.toLocaleLowerCase("fr");
+            const hay = `${person.nom || ""} ${person.prenom || ""} ${person.reference_id || ""} ${grp}`.toLocaleLowerCase("fr");
             return hay.includes(q);
         });
-    }, [people, downloadedSet, statusFilter, search]);
+    }, [people, downloadedSet, statusFilter, groupFilter, search, getGroupName]);
 
     const selected = people.find((person) => person.id === selectedId);
     const fullName = formatCertificateName(selected);
@@ -142,13 +186,15 @@ export function CertificateManagement() {
         setSelectedId(null);
         setSearch("");
         setStatusFilter("all");
+        setGroupFilter("all");
     };
 
     const downloadSingle = async () => {
         if (!selected) return;
         setGenerating(true);
+        setActiveGroupKey(null);
         try {
-            const slug = fullName.replace(/[^\p{L}\p{N}]+/gu, "-");
+            const slug = slugify(fullName);
             await generateCertificatesPdf({
                 people: [selected],
                 type,
@@ -163,42 +209,35 @@ export function CertificateManagement() {
         }
     };
 
-    const downloadBatch = async (batchPeople, label, batchIdx = null) => {
-        if (!batchPeople.length) return;
+    const downloadGroup = async (group) => {
+        if (!group || !group.people.length) return;
         setGenerating(true);
-        setActiveBatchIndex(batchIdx);
+        setActiveGroupKey(group.key);
         try {
             await generateCertificatesPdf({
-                people: batchPeople,
+                people: group.people,
                 type,
-                fileName: `certificats-${type}-${label}.pdf`,
+                fileName: `certificats-${groupNoun}-${slugify(group.name)}-${group.people.length}p.pdf`,
             });
-            markDownloaded(batchPeople.map((p) => p.id));
-            notify.success(`PDF de ${batchPeople.length} certificat(s) A4 téléchargé.`);
+            markDownloaded(group.people.map((p) => p.id));
+            notify.success(`${group.name} : PDF de ${group.people.length} certificat(s) A4 téléchargé.`);
         } catch (error) {
-            notify.error(error.message || "Impossible de générer le PDF groupé.");
+            notify.error(error.message || "Impossible de générer le PDF du groupe.");
         } finally {
             setGenerating(false);
-            setActiveBatchIndex(null);
+            setActiveGroupKey(null);
         }
     };
 
-    const downloadNextBatch = () => {
-        const nextSlice = remainingPeople.slice(0, CERTIFICATE_BATCH_SIZE);
-        if (!nextSlice.length) return;
-        const startNum = downloadedCount + 1;
-        const endNum = downloadedCount + nextSlice.length;
-        downloadBatch(nextSlice, `lot-${startNum}-a-${endNum}`, -1);
-    };
-
     const progressPct = people.length > 0 ? Math.round((downloadedCount / people.length) * 100) : 0;
+    const completedGroupsCount = groups.filter((g) => g.complete).length;
 
     return (
         <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
             <header>
                 <h1 className="text-2xl md:text-3xl font-bold text-text-main dark:text-white">Certificats</h1>
                 <p className="mt-1 text-sm text-text-secondary">
-                    Téléchargez les certificats individuellement ou par lots groupés de {CERTIFICATE_BATCH_SIZE} pages A4.
+                    Téléchargez les certificats individuellement ou en PDF groupé complet par {groupNoun} (1 page A4 par personne).
                 </p>
             </header>
 
@@ -207,43 +246,35 @@ export function CertificateManagement() {
                 <button type="button" role="tab" aria-selected={type === "membre"} onClick={() => changeType("membre")} className={"px-4 py-3 text-sm font-semibold border-b-2 " + (type === "membre" ? "border-primary text-primary" : "border-transparent text-text-secondary")}>Membres</button>
             </div>
 
-            {/* Barre de téléchargement groupé par lots de 20 */}
+            {/* Téléchargement groupé par dortoir (ou commission pour les membres) */}
             <Card className="p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-1">
                         <div className="flex items-center gap-2">
-                            <Files className="h-5 w-5 text-primary" />
+                            <Building2 className="h-5 w-5 text-primary" />
                             <h2 className="font-semibold text-text-main dark:text-white">
-                                Téléchargement groupé ({CERTIFICATE_BATCH_SIZE} certificats / PDF A4)
+                                Téléchargement groupé par {groupNoun} ({groups.length} {groupNounPlural})
                             </h2>
                         </div>
                         <p className="text-sm text-text-secondary">
                             <strong className="text-emerald-600 dark:text-emerald-400">{downloadedCount}</strong> / {people.length} téléchargé{downloadedCount > 1 ? "s" : ""} ({progressPct}%)
-                            {remainingPeople.length > 0 ? ` · ${remainingPeople.length} restant${remainingPeople.length > 1 ? "s" : ""}` : " · Tout est téléchargé !"}
+                            {" · "}
+                            <strong>{completedGroupsCount}</strong> / {groups.length} {groupNounPlural} terminé{completedGroupsCount > 1 ? "s" : ""}
+                            {remainingCount > 0 ? ` · ${remainingCount} restant${remainingCount > 1 ? "s" : ""}` : " · Tout est téléchargé !"}
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <Button
                             className="gap-2"
-                            onClick={downloadNextBatch}
-                            disabled={generating || remainingPeople.length === 0}
+                            onClick={() => nextPendingGroup && downloadGroup(nextPendingGroup)}
+                            disabled={generating || !nextPendingGroup}
                         >
                             <Download className="h-4 w-4" />
-                            {generating && activeBatchIndex === -1
+                            {generating && activeGroupKey
                                 ? "Génération..."
-                                : remainingPeople.length === 0
-                                    ? "Tous téléchargés"
-                                    : `Télécharger les ${Math.min(CERTIFICATE_BATCH_SIZE, remainingPeople.length)} suivants`}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            className="gap-1.5"
-                            onClick={() => setShowBatches((v) => !v)}
-                            disabled={batches.length === 0}
-                        >
-                            Lots ({batches.length})
-                            {showBatches ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                                : !nextPendingGroup
+                                    ? `Tous les ${groupNounPlural} faits`
+                                    : `Suivant : ${nextPendingGroup.name} (${nextPendingGroup.people.length})`}
                         </Button>
                         {downloadedCount > 0 && (
                             <Button
@@ -270,40 +301,36 @@ export function CertificateManagement() {
                     />
                 </div>
 
-                {/* Grille détaillée des lots de 20 */}
-                {showBatches && batches.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 pt-1">
-                        {batches.map((batch) => {
-                            const isBusy = generating && activeBatchIndex === batch.index;
+                {/* Grille de tous les dortoirs / commissions */}
+                {groups.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 pt-1">
+                        {groups.map((group) => {
+                            const isBusy = generating && activeGroupKey === group.key;
                             return (
                                 <button
-                                    key={batch.index}
+                                    key={group.key}
                                     type="button"
                                     disabled={generating}
-                                    onClick={() => downloadBatch(
-                                        batch.people,
-                                        `lot-${String(batch.index + 1).padStart(2, "0")}-${batch.start}-a-${batch.end}`,
-                                        batch.index
-                                    )}
+                                    onClick={() => downloadGroup(group)}
                                     className={
-                                        "flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors " +
-                                        (batch.complete
+                                        "flex items-center justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-colors " +
+                                        (group.complete
                                             ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15"
                                             : "border-border-light dark:border-border-dark hover:bg-primary/5 text-text-main dark:text-white")
                                     }
                                 >
                                     <div className="min-w-0">
-                                        <div className="font-semibold truncate">
-                                            {isBusy ? "Génération..." : `Lot ${batch.index + 1}`}
+                                        <div className="font-semibold text-sm truncate" title={group.name}>
+                                            {isBusy ? "Génération PDF..." : group.name}
                                         </div>
-                                        <div className="text-[11px] opacity-75">
-                                            #{batch.start}–{batch.end} ({batch.done}/{batch.people.length})
+                                        <div className="text-xs opacity-75 mt-0.5">
+                                            {group.people.length} page{group.people.length > 1 ? "s" : ""} A4 · {group.done}/{group.people.length} fait{group.done > 1 ? "s" : ""}
                                         </div>
                                     </div>
-                                    {batch.complete ? (
-                                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                    {group.complete ? (
+                                        <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                     ) : (
-                                        <Download className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                                        <Download className="h-4 w-4 shrink-0 opacity-70" />
                                     )}
                                 </button>
                             );
@@ -319,10 +346,22 @@ export function CertificateManagement() {
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
                             <Input className="pl-10" placeholder="Rechercher un nom ou code..." value={search} onChange={(event) => setSearch(event.target.value)} />
                         </div>
+                        <Select
+                            aria-label={`Filtrer par ${groupNoun}`}
+                            value={groupFilter}
+                            onChange={(e) => setGroupFilter(e.target.value)}
+                        >
+                            <option value="all">Tous les {groupNounPlural} ({people.length})</option>
+                            {groups.map((g) => (
+                                <option key={g.key} value={g.key}>
+                                    {g.name} ({g.people.length})
+                                </option>
+                            ))}
+                        </Select>
                         <div className="flex flex-wrap gap-1.5">
                             {[
                                 { id: "all", label: `Tous (${people.length})` },
-                                { id: "todo", label: `À faire (${remainingPeople.length})` },
+                                { id: "todo", label: `À faire (${remainingCount})` },
                                 { id: "done", label: `Faits (${downloadedCount})` },
                             ].map((opt) => (
                                 <button
@@ -347,6 +386,7 @@ export function CertificateManagement() {
                             <p className="p-5 text-sm text-text-secondary">Aucune personne trouvée.</p>
                         ) : filtered.map((person) => {
                             const isDone = downloadedSet.has(person.id);
+                            const grp = getGroupName(person);
                             return (
                                 <button
                                     type="button"
@@ -356,7 +396,9 @@ export function CertificateManagement() {
                                 >
                                     <div className="min-w-0">
                                         <span className="block font-semibold text-text-main dark:text-white truncate">{person.nom} {person.prenom}</span>
-                                        <span className="block text-xs text-text-secondary mt-1 truncate">{type === "membre" ? person.commission : person.reference_id || "Participant"}</span>
+                                        <span className="block text-xs text-text-secondary mt-1 truncate">
+                                            {type === "membre" ? grp : `${person.reference_id || "Participant"} · ${grp}`}
+                                        </span>
                                     </div>
                                     {isDone && (
                                         <span
@@ -386,7 +428,7 @@ export function CertificateManagement() {
                         </div>
                         <Button className="gap-2" onClick={downloadSingle} disabled={!selected || generating}>
                             <Download className="h-4 w-4" />
-                            {generating && activeBatchIndex === null ? "Génération..." : "Télécharger le PDF"}
+                            {generating && !activeGroupKey ? "Génération..." : "Télécharger le PDF"}
                         </Button>
                     </div>
                     <div style={{ width: "100%", position: "relative", containerType: "inline-size", background: "#fff" }}>
