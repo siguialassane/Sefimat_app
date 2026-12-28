@@ -44,6 +44,47 @@ export function PaymentSummary() {
     });
     const [verifOverrides, setVerifOverrides] = useState({});
     const [togglingId, setTogglingId] = useState(null);
+    const [codeValues, setCodeValues] = useState({});
+    const [savingCodeId, setSavingCodeId] = useState(null);
+
+    const getCodeValue = (inscription) => {
+        if (Object.prototype.hasOwnProperty.call(codeValues, inscription.id)) {
+            return codeValues[inscription.id];
+        }
+        return inscription.code_finance || "";
+    };
+
+    const handleCodeChange = (inscription, raw) => {
+        const digitsOnly = raw.replace(/\D/g, "");
+        setCodeValues((prev) => ({ ...prev, [inscription.id]: digitsOnly }));
+    };
+
+    const handleCodeBlur = async (inscription) => {
+        const currentVal = getCodeValue(inscription).trim();
+        const savedVal = (inscription.code_finance || "").trim();
+        if (currentVal === savedVal) return;
+
+        setSavingCodeId(inscription.id);
+        try {
+            const { error } = await supabase
+                .from("inscriptions")
+                .update({ code_finance: currentVal || null })
+                .eq("id", inscription.id);
+            if (error) throw error;
+            notify.success(`Code enregistré${currentVal ? ` (${currentVal})` : " (vidé)"}.`, {
+                title: inscription.reference_id || "Enregistré",
+            });
+        } catch (error) {
+            setCodeValues((prev) => {
+                const copy = { ...prev };
+                delete copy[inscription.id];
+                return copy;
+            });
+            notify.error(error.message || "Impossible d'enregistrer le code.");
+        } finally {
+            setSavingCodeId(null);
+        }
+    };
 
     const isVerified = (inscription) => {
         if (Object.prototype.hasOwnProperty.call(verifOverrides, inscription.id)) {
@@ -92,7 +133,10 @@ export function PaymentSummary() {
 
     const filteredInscriptions = useMemo(() => {
         return inscriptions.filter((i) => {
-            const matchesSearch = `${i.nom} ${i.prenom} ${i.reference_id || ""}`.toLowerCase().includes(searchTerm.toLowerCase());
+            const codeVal = Object.prototype.hasOwnProperty.call(codeValues, i.id)
+                ? codeValues[i.id]
+                : (i.code_finance || "");
+            const matchesSearch = `${i.nom} ${i.prenom} ${i.reference_id || ""} ${codeVal}`.toLowerCase().includes(searchTerm.toLowerCase());
 
             const matchesStatut = !filters.statut_paiement || getFinanceStatusKey(i) === filters.statut_paiement;
             const matchesChef = !filters.chef_quartier || i.chef_quartier?.id === filters.chef_quartier;
@@ -105,7 +149,7 @@ export function PaymentSummary() {
                 (filters.verification === "non" && !checked);
             return matchesSearch && matchesStatut && matchesChef && matchesVerif;
         });
-    }, [inscriptions, searchTerm, filters, verifOverrides]);
+    }, [inscriptions, searchTerm, filters, verifOverrides, codeValues]);
 
     const pagination = usePagination(filteredInscriptions, 15);
 
@@ -393,6 +437,7 @@ export function PaymentSummary() {
                                                 <th className="p-4 font-semibold text-text-main dark:text-white text-center">Statut</th>
                                                 <th className="p-4 font-semibold text-text-main dark:text-white">Date</th>
                                                 <th className="p-4 font-semibold text-text-main dark:text-white text-center">Valider</th>
+                                                <th className="p-4 font-semibold text-text-main dark:text-white text-center">Code</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-border-light dark:divide-border-dark">
@@ -477,6 +522,26 @@ export function PaymentSummary() {
                                                                     </button>
                                                                 );
                                                             })()}
+                                                        </td>
+                                                        <td className="p-4 text-center">
+                                                            <Input
+                                                                type="text"
+                                                                inputMode="numeric"
+                                                                pattern="[0-9]*"
+                                                                maxLength={20}
+                                                                aria-label={`Code pour ${inscription.nom} ${inscription.prenom}`}
+                                                                placeholder="N°"
+                                                                disabled={savingCodeId === inscription.id}
+                                                                value={getCodeValue(inscription)}
+                                                                onChange={(e) => handleCodeChange(inscription, e.target.value)}
+                                                                onBlur={() => handleCodeBlur(inscription)}
+                                                                onKeyDown={(e) => {
+                                                                    if (e.key === "Enter") {
+                                                                        e.currentTarget.blur();
+                                                                    }
+                                                                }}
+                                                                className="w-24 h-8 text-center font-mono text-xs mx-auto"
+                                                            />
                                                         </td>
                                                     </tr>
                                                 );
