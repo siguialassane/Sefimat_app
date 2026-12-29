@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { ArrowLeft, BarChart3, Check, ChevronRight, ClipboardList, Copy, Link2, Presentation, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, BarChart3, Check, ChevronRight, ClipboardCheck, ClipboardList, Copy, Link2, Presentation, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { sectionsFor, stamp, dateLabel } from "@/lib/reportDisplay";
 import { ReunionStatsPanel } from "@/pages/ReunionStatsPanel";
+import { MonitoringEnquetePanel } from "@/pages/MonitoringEnquetePanel";
 
 const tabs = [
     { id: "reunion", label: "Synthèse Réunion", icon: Presentation },
+    { id: "enquete", label: "Enquête", icon: ClipboardCheck },
     { id: "reports", label: "Rapports", icon: ClipboardList },
     { id: "stats", label: "Statistiques", icon: BarChart3 },
     { id: "links", label: "Invitations", icon: Link2 },
@@ -126,6 +128,8 @@ export function MonitorDashboard({ data, load, busy, error }) {
         </nav>
         {tab === "reunion" ? (
             <ReunionStatsPanel jour={data.jour} refreshKey={refreshKey} santeCell={santeCell} />
+        ) : tab === "enquete" ? (
+            <MonitoringEnquetePanel refreshKey={refreshKey} />
         ) : (
             <>
                 <div className="report-search"><Search size={18}/><Input aria-label="Rechercher une cellule" placeholder="Cellule, responsable ou numéro" value={search} onChange={e => setSearch(e.target.value)}/></div>
