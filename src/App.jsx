@@ -136,6 +136,7 @@ function App() {
                             <Route path="corbeille" element={<Corbeille />} />
                   <Route path="badges" element={<BadgeManagement />} />
                   <Route path="certificats" element={<CertificateManagement />} />
+                  <Route path="bulletins" element={<GestionBulletins />} />
                   <Route path="exports" element={<Exports />} />
                   <Route path="config-dortoirs" element={<ConfigDortoirs />} />
                 </Route>

@@ -13,15 +13,57 @@ import {
     FileText,
     Search,
     Users,
-    Award,
     Filter,
     GraduationCap,
     Loader2,
     AlertCircle,
     CheckCircle,
     User,
-    RefreshCw
+    RefreshCw,
+    FileStack
 } from 'lucide-react';
+
+const CLASS_DL_STORAGE_KEY = 'sefimap-bulletins-classes-dl-v1';
+
+function readDownloadedClasses() {
+    try {
+        const raw = localStorage.getItem(CLASS_DL_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+    } catch {
+        return new Set();
+    }
+}
+
+function saveDownloadedClasses(set) {
+    try {
+        localStorage.setItem(CLASS_DL_STORAGE_KEY, JSON.stringify([...set]));
+    } catch {
+        // ignore storage quota errors
+    }
+}
+
+function sanitizeFilePart(value) {
+    return String(value || 'classe')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '') || 'classe';
+}
+
+const NIVEAU_ORDER = {
+    niveau_1: 1,
+    niveau_2: 2,
+    niveau_3: 3,
+    niveau_superieur: 4,
+};
+
+const NIVEAU_TEXT = {
+    niveau_1: 'Niveau 1',
+    niveau_2: 'Niveau 2',
+    niveau_3: 'Niveau 3',
+    niveau_superieur: 'Niveau Supérieur',
+};
 
 export default function GestionBulletins() {
     // Utiliser le DataContext global au lieu de charger localement
@@ -33,6 +75,9 @@ export default function GestionBulletins() {
     } = useData();
     
     const [exporting, setExporting] = useState(false);
+    const [exportingKey, setExportingKey] = useState(null);
+    const [exportProgress, setExportProgress] = useState({ current: 0, total: 0 });
+    const [downloadedClasses, setDownloadedClasses] = useState(() => readDownloadedClasses());
     const [searchTerm, setSearchTerm] = useState('');
     const [filtreNiveau, setFiltreNiveau] = useState('');
     const [filtreClasse, setFiltreClasse] = useState('');
@@ -123,43 +168,118 @@ export default function GestionBulletins() {
     }, [participantsAvecNotes, calculerRang]);
     const pagination = usePagination(participantsFiltres, 15);
 
-    // Générer les bulletins du niveau / de la classe sélectionné(e).
-    // Pas d'extraction globale : un filtre niveau ou classe est obligatoire.
+    // Générer un SEUL fichier PDF multi-pages pour un lot de bulletins
+    const genererLotBulletinsPdf = useCallback(async (notesList, fileBaseName, key = 'batch', classIdToMark = null) => {
+        if (!notesList || notesList.length === 0) {
+            notify.warning('Aucun participant avec des notes complètes à exporter', { title: 'Export vide' });
+            return;
+        }
+
+        setExporting(true);
+        setExportingKey(key);
+        setExportProgress({ current: 0, total: notesList.length });
+        try {
+            const { createBulletinsBatchPdf } = await import("@/lib/bulletinPdf");
+            // Trier proprement par classe puis par nom et prénom
+            const sorted = [...notesList].sort((a, b) => {
+                const cA = a.classe?.nom || '';
+                const cB = b.classe?.nom || '';
+                if (cA !== cB) return cA.localeCompare(cB, 'fr');
+                const nA = `${a.inscription?.nom || ''} ${a.inscription?.prenom || ''}`.trim();
+                const nB = `${b.inscription?.nom || ''} ${b.inscription?.prenom || ''}`.trim();
+                return nA.localeCompare(nB, 'fr');
+            });
+
+            const items = sorted.map((note) => ({
+                note,
+                rank: calculerRang(note, participantsAvecNotes),
+                appreciation: getAppreciation(Number(note.moyenne)).text,
+            }));
+
+            const { pdf, pageCount, photoErrors } = await createBulletinsBatchPdf(items, (current, total) => {
+                setExportProgress({ current, total });
+            });
+
+            const fileName = `bulletins_${sanitizeFilePart(fileBaseName)}.pdf`;
+            pdf.save(fileName);
+
+            if (classIdToMark !== null) {
+                setDownloadedClasses((prev) => {
+                    const next = new Set(prev);
+                    next.add(String(classIdToMark));
+                    saveDownloadedClasses(next);
+                    return next;
+                });
+            }
+
+            if (photoErrors > 0) {
+                notify.warning(
+                    `PDF généré (${pageCount} pages), mais ${photoErrors} photo(s) n'ont pas pu être chargées.`,
+                    { title: 'Export terminé' }
+                );
+            } else {
+                notify.success(
+                    `1 fichier PDF contenant ${pageCount} bulletin(s) a été téléchargé.`,
+                    { title: 'Export PDF terminé' }
+                );
+            }
+        } catch (err) {
+            console.error("Erreur génération lot bulletins:", err);
+            notify.error("Erreur lors de la génération du PDF groupé", { title: "Export bulletin impossible" });
+        } finally {
+            setExporting(false);
+            setExportingKey(null);
+            setExportProgress({ current: 0, total: 0 });
+        }
+    }, [participantsAvecNotes, calculerRang]);
+
+    // Classes uniques pour le filtre et le téléchargement groupé par classe
+    const classesUniques = useMemo(() => {
+        const byId = new Map();
+        notesAvecClasse.forEach(note => {
+            if (!note.classe || !note.classe_id) return;
+            const idKey = String(note.classe_id);
+            if (!byId.has(idKey)) {
+                byId.set(idKey, {
+                    ...note.classe,
+                    total: 0,
+                    prets: [],
+                    incomplets: 0,
+                });
+            }
+            const entry = byId.get(idKey);
+            entry.total += 1;
+            if (note.moyenne !== null) {
+                entry.prets.push(note);
+            } else {
+                entry.incomplets += 1;
+            }
+        });
+        return [...byId.values()].sort((a, b) => {
+            const oA = NIVEAU_ORDER[a.niveau] || 99;
+            const oB = NIVEAU_ORDER[b.niveau] || 99;
+            if (oA !== oB) return oA - oB;
+            return (a.nom || '').localeCompare(b.nom || '', 'fr');
+        });
+    }, [notesAvecClasse]);
+
+    // Générer les bulletins du niveau / de la classe sélectionné(e) dans UN SEUL PDF multi-pages.
     const genererTousBulletins = useCallback(async () => {
         if (!filtreNiveau && !filtreClasse) {
             notify.warning('Sélectionnez un niveau ou une classe pour exporter.', { title: 'Filtre requis' });
             return;
         }
-        if (participantsFiltres.length === 0) {
-            notify.warning('Aucun participant avec des notes à exporter', { title: 'Export vide' });
-            return;
-        }
-
-        setExporting(true);
-        try {
-            for (const note of participantsFiltres) {
-                await genererBulletin(note, participantsAvecNotes);
-                // Petite pause entre chaque génération
-                await new Promise(resolve => setTimeout(resolve, 500));
-            }
-            notify.success('Tous les bulletins ont été générés.', { title: 'Export terminé' });
-        } finally {
-            setExporting(false);
-        }
-    }, [participantsFiltres, genererBulletin, participantsAvecNotes, filtreNiveau, filtreClasse]);
-
-    // Classes uniques pour le filtre
-    const classesUniques = useMemo(() => {
-        const uniqueClasses = [];
-        const seen = new Set();
-        notesExamens.forEach(note => {
-            if (note.classe && !seen.has(note.classe_id)) {
-                seen.add(note.classe_id);
-                uniqueClasses.push(note.classe);
-            }
-        });
-        return uniqueClasses.sort((a, b) => a.nom.localeCompare(b.nom));
-    }, [notesExamens]);
+        const selectedClasse = filtreClasse
+            ? classesUniques.find((c) => String(c.id) === String(filtreClasse))
+            : null;
+        const label = selectedClasse?.nom || NIVEAU_TEXT[filtreNiveau] || filtreNiveau;
+        await genererLotBulletinsPdf(
+            participantsFiltres,
+            label,
+            'header',
+            selectedClasse ? selectedClasse.id : null
+        );
+    }, [filtreNiveau, filtreClasse, classesUniques, participantsFiltres, genererLotBulletinsPdf]);
 
     if (loading) {
         return (
@@ -201,12 +321,21 @@ export default function GestionBulletins() {
                         disabled={exporting || participantsFiltres.length === 0 || (!filtreNiveau && !filtreClasse)}
                         className="gap-2"
                     >
-                        {exporting ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
+                        {exporting && exportingKey === 'header' ? (
+                            <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                PDF ({exportProgress.current}/{exportProgress.total})
+                            </>
                         ) : (
-                            <Download className="h-4 w-4" />
+                            <>
+                                <Download className="h-4 w-4" />
+                                {filtreClasse
+                                    ? `PDF Classe (${participantsFiltres.length} p.)`
+                                    : filtreNiveau
+                                        ? `PDF Niveau (${participantsFiltres.length} p.)`
+                                        : 'Exporter PDF (choisir classe/niveau)'}
+                            </>
                         )}
-                        {filtreClasse ? 'Exporter la classe' : filtreNiveau ? 'Exporter le niveau' : 'Exporter (niveau ou classe requis)'}
                     </Button>
                 </div>
             </div>
@@ -277,6 +406,94 @@ export default function GestionBulletins() {
                     </CardContent>
                 </Card>
             </div>
+
+            {/* Téléchargement groupé par classe (1 seul PDF multi-pages par classe) */}
+            {classesUniques.length > 0 && (
+                <Card>
+                    <CardHeader className="pb-3">
+                        <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                            <FileStack className="h-5 w-5 text-primary" />
+                            Téléchargement groupé par classe (1 PDF multi-pages)
+                        </CardTitle>
+                        <p className="text-xs sm:text-sm text-text-secondary">
+                            Cliquez sur une classe pour télécharger un seul fichier PDF contenant tous les bulletins prêts de cette classe (1 bulletin par page).
+                        </p>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {classesUniques.map((classe) => {
+                                const isThisExporting = exporting && exportingKey === `classe-${classe.id}`;
+                                const isDownloaded = downloadedClasses.has(String(classe.id));
+                                const readyCount = classe.prets.length;
+                                const badgeVariant =
+                                    classe.niveau === 'niveau_superieur' ? 'success' :
+                                    classe.niveau === 'niveau_3' ? 'default' :
+                                    classe.niveau === 'niveau_2' ? 'warning' :
+                                    'destructive';
+
+                                return (
+                                    <div
+                                        key={classe.id}
+                                        className="flex flex-col justify-between gap-3 p-3.5 rounded-xl border border-border-light dark:border-border-dark bg-background-light/50 dark:bg-background-dark/40"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div>
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="font-semibold text-sm text-text-main dark:text-white">
+                                                        {classe.nom}
+                                                    </span>
+                                                    <Badge variant={badgeVariant} className="text-[11px]">
+                                                        {NIVEAU_TEXT[classe.niveau] || classe.niveau}
+                                                    </Badge>
+                                                </div>
+                                                <p className="text-xs text-text-secondary mt-1">
+                                                    <span className="font-semibold text-text-main dark:text-white">{readyCount}</span> prêt{readyCount > 1 ? 's' : ''}
+                                                    {classe.incomplets > 0 && (
+                                                        <span className="text-orange-600 dark:text-orange-400">
+                                                            {' '}• {classe.incomplets} incomplet{classe.incomplets > 1 ? 's' : ''}
+                                                        </span>
+                                                    )}
+                                                </p>
+                                            </div>
+                                            {isDownloaded && (
+                                                <span
+                                                    className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0"
+                                                    title="PDF déjà téléchargé sur cet appareil"
+                                                >
+                                                    <CheckCircle className="h-3 w-3" />
+                                                    Fait
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <Button
+                                            size="sm"
+                                            variant={isDownloaded ? "outline" : "default"}
+                                            disabled={exporting || readyCount === 0}
+                                            onClick={() => genererLotBulletinsPdf(classe.prets, classe.nom, `classe-${classe.id}`, classe.id)}
+                                            className="w-full gap-2"
+                                        >
+                                            {isThisExporting ? (
+                                                <>
+                                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                    Génération {exportProgress.current}/{exportProgress.total}...
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Download className="h-3.5 w-3.5" />
+                                                    {readyCount === 0
+                                                        ? 'Aucun bulletin prêt'
+                                                        : `Télécharger PDF (${readyCount} page${readyCount > 1 ? 's' : ''})`}
+                                                </>
+                                            )}
+                                        </Button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
 
             {/* Filtres */}
             <Card>

@@ -11,6 +11,7 @@ import {
     Trash2,
     Sprout,
     Award,
+    FileText,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -25,6 +26,7 @@ const navItems = [
     { to: "/admin/corbeille", icon: Trash2, label: "Corbeille" },
     { to: "/admin/badges", icon: IdCard, label: "Gestion des badges" },
     { to: "/admin/certificats", icon: Award, label: "Certificats" },
+    { to: "/admin/bulletins", icon: FileText, label: "Bulletins" },
     { to: "/admin/config-dortoirs", icon: Bed, label: "Configuration dortoirs" },
     { to: "/admin/exports", icon: Download, label: "Exports" },
     { to: "/compte/mot-de-passe", icon: Settings, label: "Mon mot de passe" },

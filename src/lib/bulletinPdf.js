@@ -1,6 +1,9 @@
 // Coordonnées du modèle fourni, rapportées à son aperçu de 1005 × 1300 pixels.
 const WIDTH = 1005;
 const HEIGHT = 1300;
+const BG_ALIAS = "bulletin-modele-bg";
+
+let cachedBackgroundDataUrl = null;
 
 async function loadImage(url) {
     const image = new Image();
@@ -10,29 +13,37 @@ async function loadImage(url) {
     return image;
 }
 
-function cropPhoto(image, width, height) {
-    const canvas = document.createElement("canvas");
-    canvas.width = width * 3;
-    canvas.height = height * 3;
-    const context = canvas.getContext("2d");
-    const scale = Math.max(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight);
-    const drawWidth = image.naturalWidth * scale;
-    const drawHeight = image.naturalHeight * scale;
-    context.drawImage(image, (canvas.width - drawWidth) / 2, (canvas.height - drawHeight) * 0.08, drawWidth, drawHeight);
-    return canvas.toDataURL("image/jpeg", 0.94);
-}
-
-export async function createBulletinPdf(note, rank, appreciation) {
-    const { default: jsPDF } = await import("jspdf");
-    const pdf = new jsPDF({ orientation: "portrait", unit: "pt", format: "letter" });
-    const sx = pdf.internal.pageSize.getWidth() / WIDTH;
-    const sy = pdf.internal.pageSize.getHeight() / HEIGHT;
+async function getBackgroundDataUrl() {
+    if (cachedBackgroundDataUrl) return cachedBackgroundDataUrl;
     const background = await loadImage("/images/bulletin-modele.png");
     const backgroundCanvas = document.createElement("canvas");
     backgroundCanvas.width = background.naturalWidth;
     backgroundCanvas.height = background.naturalHeight;
     backgroundCanvas.getContext("2d").drawImage(background, 0, 0);
-    pdf.addImage(backgroundCanvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, pdf.internal.pageSize.getWidth(), pdf.internal.pageSize.getHeight());
+    cachedBackgroundDataUrl = backgroundCanvas.toDataURL("image/jpeg", 0.92);
+    return cachedBackgroundDataUrl;
+}
+
+function cropPhoto(image, width, height) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width * 2;
+    canvas.height = height * 2;
+    const context = canvas.getContext("2d");
+    const scale = Math.max(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight);
+    const drawWidth = image.naturalWidth * scale;
+    const drawHeight = image.naturalHeight * scale;
+    context.drawImage(image, (canvas.width - drawWidth) / 2, (canvas.height - drawHeight) * 0.08, drawWidth, drawHeight);
+    return canvas.toDataURL("image/jpeg", 0.9);
+}
+
+async function drawBulletinPage(pdf, backgroundDataUrl, note, rank, appreciation) {
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const sx = pageWidth / WIDTH;
+    const sy = pageHeight / HEIGHT;
+
+    // L'alias partagé permet à jsPDF d'intégrer l'image de fond une seule fois dans le PDF multi-pages.
+    pdf.addImage(backgroundDataUrl, "JPEG", 0, 0, pageWidth, pageHeight, BG_ALIAS, "FAST");
 
     const cover = (x, y, width, height, color = [255, 255, 255]) => {
         pdf.setFillColor(...color);
@@ -55,7 +66,7 @@ export async function createBulletinPdf(note, rank, appreciation) {
     const niveau = { niveau_1: "NIVEAU 1", niveau_2: "NIVEAU 2", niveau_superieur: "NIVEAU SUPÉRIEUR" }[note.classe?.niveau] || note.classe?.nom || "—";
     const identity = [
         [205, 298, 445, 20, inscription.reference_id || "—", 205, 314],
-        [254, 328, 395, 20, (inscription.nom || "") + " " + (inscription.prenom || ""), 254, 344],
+        [254, 328, 395, 20, ((inscription.nom || "") + " " + (inscription.prenom || "")).trim() || "—", 254, 344],
         [300, 358, 350, 20, niveau, 300, 374],
         [265, 388, 390, 24, inscription.numero_parent || "—", 265, 404],
     ];
@@ -69,7 +80,7 @@ export async function createBulletinPdf(note, rank, appreciation) {
         try {
             const photo = await loadImage(inscription.photo_url);
             const cropped = cropPhoto(photo, 210, 128);
-            pdf.addImage(cropped, "JPEG", 704 * sx, 292 * sy, 210 * sx, 128 * sy);
+            pdf.addImage(cropped, "JPEG", 704 * sx, 292 * sy, 210 * sx, 128 * sy, undefined, "FAST");
         } catch {
             photoError = true;
         }
@@ -97,5 +108,35 @@ export async function createBulletinPdf(note, rank, appreciation) {
     text("Rang : " + (rank || "—"), 726, 660, 15, 195);
     cover(723, 756, 200, 25, [232, 245, 233]);
     text("Mention : " + (appreciation || "—"), 726, 777, 15, 195, { bold: true, color: [28, 101, 46] });
+
+    return { photoError };
+}
+
+export async function createBulletinPdf(note, rank, appreciation) {
+    const { default: jsPDF } = await import("jspdf");
+    const pdf = new jsPDF({ orientation: "portrait", unit: "pt", format: "letter", compress: true });
+    const backgroundDataUrl = await getBackgroundDataUrl();
+    const { photoError } = await drawBulletinPage(pdf, backgroundDataUrl, note, rank, appreciation);
     return { pdf, photoError };
+}
+
+export async function createBulletinsBatchPdf(items, onProgress) {
+    const { default: jsPDF } = await import("jspdf");
+    const pdf = new jsPDF({ orientation: "portrait", unit: "pt", format: "letter", compress: true });
+    const backgroundDataUrl = await getBackgroundDataUrl();
+
+    let photoErrors = 0;
+    for (let i = 0; i < items.length; i += 1) {
+        if (i > 0) pdf.addPage();
+        const { note, rank, appreciation } = items[i];
+        const { photoError } = await drawBulletinPage(pdf, backgroundDataUrl, note, rank, appreciation);
+        if (photoError) photoErrors += 1;
+        onProgress?.(i + 1, items.length);
+        // Laisser le navigateur respirer toutes les 3 pages pour mettre à jour la progression
+        if ((i + 1) % 3 === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+    }
+
+    return { pdf, pageCount: items.length, photoErrors };
 }
