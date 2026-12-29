@@ -19,6 +19,10 @@ const niveauFormationMap = {
     superieur: "Supérieur"
 };
 
+function isDortoirPepiniereName(nom) {
+    return /p[eé]pini[eè]re/i.test(String(nom || ""));
+}
+
 // Construire les données du formulaire depuis l'inscription (valeurs par défaut incluses)
 function buildFormData(registration) {
     if (!registration?.originalData) return {};
@@ -115,6 +119,22 @@ export function RegistrationDetailsModal({
                     });
                     return; // Bloquer l'affectation
                 }
+            }
+
+            // Synchroniser automatiquement est_pepiniere selon le dortoir choisi
+            const isPep = isDortoirPepiniereName(dortoirCible?.nom);
+            setFormData(prev => ({ ...prev, dortoir_id: value, est_pepiniere: isPep }));
+            return;
+        }
+
+        if (field === 'est_pepiniere' && value === false && formData.dortoir_id) {
+            const currentDortoir = dortoirs.find((d) => d.id === formData.dortoir_id);
+            if (isDortoirPepiniereName(currentDortoir?.nom)) {
+                notify.warning(
+                    `Ce participant est encore dans le dortoir "${currentDortoir.nom}". Choisissez d'abord un dortoir normal pour le retirer de la Pépinière.`,
+                    { title: "Dortoir Pépinière actif" }
+                );
+                return;
             }
         }
 
@@ -687,11 +707,17 @@ export function RegistrationDetailsModal({
                                                     }
                                                 }
 
+                                                const dortoirCible = newValue ? dortoirs.find((d) => d.id === newValue) : null;
+                                                const nextEstPepiniere = newValue
+                                                    ? isDortoirPepiniereName(dortoirCible?.nom)
+                                                    : formData.est_pepiniere === true;
+
                                                 handleChange("dortoir_id", newValue);
-                                                // Sauvegarder immédiatement sans fermer le modal
+                                                // Sauvegarder immédiatement sans fermer le modal (avec est_pepiniere synchronisé)
                                                 await onUpdate(registration.id, {
                                                     ...formData,
-                                                    dortoir_id: newValue
+                                                    dortoir_id: newValue,
+                                                    est_pepiniere: nextEstPepiniere,
                                                 }, false);
                                             }}
                                             className={`bg-white dark:bg-gray-800 text-text-main dark:text-white ${!formData.dortoir_id && isOnlineRegistration ? "border-amber-500 bg-amber-50 dark:bg-amber-900/20" : ""}`}

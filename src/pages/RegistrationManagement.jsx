@@ -102,10 +102,14 @@ export function RegistrationManagement() {
         const detailId = location.state?.detailId;
         if (!detailId) return;
         const registration = registrations.find((item) => item.id === detailId && isInSecretariatScope(item.originalData));
-        if (registration) {
+        if (!registration) return;
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (cancelled) return;
             setEditModal({ open: true, registration });
             navigate(location.pathname, { replace: true, state: null });
-        }
+        });
+        return () => { cancelled = true; };
     }, [location.state, location.pathname, navigate, registrations]);
 
     // Filtrer les inscriptions
@@ -224,9 +228,23 @@ export function RegistrationManagement() {
             // Mise à jour optimiste locale
             updateInscriptionLocal(id, updateData);
 
-            // Fermer le modal seulement si demandé
+            // Fermer le modal ou mettre à jour la fiche affichée
             if (closeModal) {
                 setEditModal({ open: false, registration: null });
+            } else {
+                setEditModal((prev) => {
+                    if (!prev.open || !prev.registration || prev.registration.id !== id) return prev;
+                    return {
+                        ...prev,
+                        registration: {
+                            ...prev.registration,
+                            originalData: {
+                                ...prev.registration.originalData,
+                                ...updateData,
+                            },
+                        },
+                    };
+                });
             }
         } catch (error) {
             console.error('Erreur mise à jour:', error);
