@@ -6,6 +6,8 @@ import { isInSecretariatScope } from "@/lib/secretariat";
 import {
     formatCertificateName,
     generateCertificatesPdf,
+    SOUVENIR_BODY_TEXT,
+    SOUVENIR_CLOSING_TEXT,
 } from "@/lib/certificatePdf";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -18,14 +20,15 @@ const STORAGE_KEY = "sefimap_certificats_telecharges_v1";
 function loadDownloadedMap() {
     try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return { participant: [], membre: [] };
+        if (!raw) return { participant: [], membre: [], souvenir: [] };
         const parsed = JSON.parse(raw);
         return {
             participant: Array.isArray(parsed?.participant) ? parsed.participant : [],
             membre: Array.isArray(parsed?.membre) ? parsed.membre : [],
+            souvenir: Array.isArray(parsed?.souvenir) ? parsed.souvenir : [],
         };
     } catch {
-        return { participant: [], membre: [] };
+        return { participant: [], membre: [], souvenir: [] };
     }
 }
 
@@ -166,7 +169,8 @@ export function CertificateManagement() {
 
     const resetDownloaded = () => {
         if (downloadedCount === 0) return;
-        if (!window.confirm(`Réinitialiser les icônes "déjà téléchargé" pour tous les ${type === "membre" ? "membres" : "participants"} ?`)) {
+        const docLabel = type === "souvenir" ? "cartes souvenir" : "certificats";
+        if (!window.confirm(`Réinitialiser les icônes "déjà téléchargé" (${docLabel}) pour tous les ${type === "membre" ? "membres" : "participants"} ?`)) {
             return;
         }
         setDownloadedMap((prev) => {
@@ -195,13 +199,14 @@ export function CertificateManagement() {
         setActiveGroupKey(null);
         try {
             const slug = slugify(fullName);
+            const prefix = type === "souvenir" ? "carte-souvenir" : `certificat-${type}`;
             await generateCertificatesPdf({
                 people: [selected],
                 type,
-                fileName: `certificat-${type}-${slug}.pdf`,
+                fileName: `${prefix}-${slug}.pdf`,
             });
             markDownloaded([selected.id]);
-            notify.success(`Certificat de ${fullName} téléchargé.`);
+            notify.success(`${type === "souvenir" ? "Carte souvenir" : "Certificat"} de ${fullName} téléchargé${type === "souvenir" ? "e" : ""}.`);
         } catch (error) {
             notify.error(error.message || "Impossible de générer le certificat.");
         } finally {
@@ -214,13 +219,14 @@ export function CertificateManagement() {
         setGenerating(true);
         setActiveGroupKey(group.key);
         try {
+            const batchPrefix = type === "souvenir" ? "cartes-souvenir" : "certificats";
             await generateCertificatesPdf({
                 people: group.people,
                 type,
-                fileName: `certificats-${groupNoun}-${slugify(group.name)}-${group.people.length}p.pdf`,
+                fileName: `${batchPrefix}-${groupNoun}-${slugify(group.name)}-${group.people.length}p.pdf`,
             });
             markDownloaded(group.people.map((p) => p.id));
-            notify.success(`${group.name} : PDF de ${group.people.length} certificat(s) A4 téléchargé.`);
+            notify.success(`${group.name} : PDF de ${group.people.length} ${type === "souvenir" ? "carte(s) souvenir" : "certificat(s)"} A4 téléchargé.`);
         } catch (error) {
             notify.error(error.message || "Impossible de générer le PDF du groupe.");
         } finally {
@@ -241,9 +247,10 @@ export function CertificateManagement() {
                 </p>
             </header>
 
-            <div className="flex gap-2 border-b border-border-light dark:border-border-dark" role="tablist" aria-label="Type de certificat">
+            <div className="flex flex-wrap gap-2 border-b border-border-light dark:border-border-dark" role="tablist" aria-label="Type de certificat">
                 <button type="button" role="tab" aria-selected={type === "participant"} onClick={() => changeType("participant")} className={"px-4 py-3 text-sm font-semibold border-b-2 " + (type === "participant" ? "border-primary text-primary" : "border-transparent text-text-secondary")}>Participants</button>
                 <button type="button" role="tab" aria-selected={type === "membre"} onClick={() => changeType("membre")} className={"px-4 py-3 text-sm font-semibold border-b-2 " + (type === "membre" ? "border-primary text-primary" : "border-transparent text-text-secondary")}>Membres</button>
+                <button type="button" role="tab" aria-selected={type === "souvenir"} onClick={() => changeType("souvenir")} className={"px-4 py-3 text-sm font-semibold border-b-2 " + (type === "souvenir" ? "border-primary text-primary" : "border-transparent text-text-secondary")}>Carte Souvenir</button>
             </div>
 
             {/* Téléchargement groupé par dortoir (ou commission pour les membres) */}
@@ -431,11 +438,159 @@ export function CertificateManagement() {
                             {generating && !activeGroupKey ? "Génération..." : "Télécharger le PDF"}
                         </Button>
                     </div>
-                    <div style={{ width: "100%", position: "relative", containerType: "inline-size", background: "#fff" }}>
-                        <img src={type === "membre" ? "/images/certificat-membre.png" : "/images/certificat-participant.png"} alt={type === "membre" ? "Certificat de remerciement" : "Certificat de participation"} style={{ display: "block", width: "100%", height: "auto" }} crossOrigin="anonymous" />
-                        {type === "membre" && <div aria-hidden="true" style={{ position: "absolute", left: "12%", width: "76%", top: "45%", height: "8.8%", backgroundColor: "#fff" }} />}
-                        {fullName && <div style={{ position: "absolute", left: "12%", width: "76%", top: "44.5%", height: "9%", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", color: "#000", fontFamily: "Arial, sans-serif", fontWeight: 900, lineHeight: 1, fontSize: fontSize + "cqw", whiteSpace: "nowrap" }}>{fullName}</div>}
-                    </div>
+                    {type === "souvenir" ? (
+                        <div
+                            style={{
+                                width: "100%",
+                                aspectRatio: "297 / 210",
+                                position: "relative",
+                                containerType: "inline-size",
+                                background: "#fff",
+                                border: "3px solid #D97706",
+                                boxShadow: "inset 0 0 0 3px #fff, inset 0 0 0 4px #EA9E4A",
+                                padding: "3.5% 4%",
+                                display: "flex",
+                                flexDirection: "column",
+                                overflow: "hidden",
+                            }}
+                        >
+                            {/* En-tête officiel SEFIMAP */}
+                            <img
+                                src="/images/entete-sefimap.png"
+                                alt="En-tête AEEMCI SEFIMAP"
+                                style={{ width: "100%", height: "auto", display: "block", flexShrink: 0 }}
+                            />
+                            <div
+                                style={{
+                                    width: "38%",
+                                    height: "1.5px",
+                                    background: "#166534",
+                                    margin: "1% auto 2.5%",
+                                    flexShrink: 0,
+                                }}
+                            />
+
+                            {/* Corps : Photo à gauche + Texte et filigrane à droite */}
+                            <div style={{ flex: 1, display: "grid", gridTemplateColumns: "39% 1fr", gap: "4%", minHeight: 0, alignItems: "center" }}>
+                                {/* Photo entière proportionnelle */}
+                                <div
+                                    style={{
+                                        width: "100%",
+                                        height: "100%",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        minHeight: 0,
+                                    }}
+                                >
+                                    {selected?.photo_url ? (
+                                        <img
+                                            src={selected.photo_url}
+                                            alt={fullName}
+                                            crossOrigin="anonymous"
+                                            style={{
+                                                maxWidth: "100%",
+                                                maxHeight: "100%",
+                                                objectFit: "contain",
+                                                border: "1px solid #CBD5E1",
+                                                display: "block",
+                                            }}
+                                        />
+                                    ) : (
+                                        <div
+                                            style={{
+                                                width: "100%",
+                                                height: "100%",
+                                                background: "#F1F5F9",
+                                                border: "1px solid #CBD5E1",
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "center",
+                                                color: "#64748B",
+                                                fontWeight: 700,
+                                                fontSize: "4cqw",
+                                            }}
+                                        >
+                                            {selected ? `${(selected.nom || "?")[0] || ""}${(selected.prenom || "")[0] || ""}`.toUpperCase() : "PHOTO"}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Colonne texte + filigrane 50enaire */}
+                                <div
+                                    style={{
+                                        position: "relative",
+                                        height: "100%",
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        justifyContent: "center",
+                                        gap: "5%",
+                                        padding: "0 2%",
+                                    }}
+                                >
+                                    <img
+                                        src="/images/filigrane-50enaire.png"
+                                        alt=""
+                                        aria-hidden="true"
+                                        style={{
+                                            position: "absolute",
+                                            top: "52%",
+                                            left: "50%",
+                                            transform: "translate(-50%, -50%)",
+                                            width: "75%",
+                                            opacity: 0.14,
+                                            pointerEvents: "none",
+                                            userSelect: "none",
+                                        }}
+                                    />
+                                    <div
+                                        style={{
+                                            position: "relative",
+                                            textAlign: "center",
+                                            color: "#000",
+                                            fontFamily: "Arial, sans-serif",
+                                            fontWeight: 900,
+                                            lineHeight: 1.15,
+                                            fontSize: `${Math.max(2.2, Math.min(3.8, 56 / Math.max((fullName || "NOM PRÉNOM").length, 10)))}cqw`,
+                                        }}
+                                    >
+                                        {fullName || "NOM ET PRÉNOM"}
+                                    </div>
+                                    <p
+                                        style={{
+                                            position: "relative",
+                                            color: "#1E293B",
+                                            fontFamily: "Arial, sans-serif",
+                                            fontSize: "1.65cqw",
+                                            lineHeight: 1.55,
+                                            margin: 0,
+                                        }}
+                                    >
+                                        {SOUVENIR_BODY_TEXT}
+                                    </p>
+                                    <p
+                                        style={{
+                                            position: "relative",
+                                            color: "#000",
+                                            fontFamily: "Arial, sans-serif",
+                                            fontWeight: 700,
+                                            fontSize: "1.7cqw",
+                                            textAlign: "center",
+                                            margin: "2% 0 0",
+                                        }}
+                                    >
+                                        {SOUVENIR_CLOSING_TEXT}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <div style={{ width: "100%", position: "relative", containerType: "inline-size", background: "#fff" }}>
+                            <img src={type === "membre" ? "/images/certificat-membre.png" : "/images/certificat-participant.png"} alt={type === "membre" ? "Certificat de remerciement" : "Certificat de participation"} style={{ display: "block", width: "100%", height: "auto" }} crossOrigin="anonymous" />
+                            {type === "membre" && <div aria-hidden="true" style={{ position: "absolute", left: "12%", width: "76%", top: "45%", height: "8.8%", backgroundColor: "#fff" }} />}
+                            {fullName && <div style={{ position: "absolute", left: "12%", width: "76%", top: "44.5%", height: "9%", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", color: "#000", fontFamily: "Arial, sans-serif", fontWeight: 900, lineHeight: 1, fontSize: fontSize + "cqw", whiteSpace: "nowrap" }}>{fullName}</div>}
+                        </div>
+                    )}
                     {!selected && <p className="mt-3 text-sm text-text-secondary">Choisissez une personne dans la liste pour prévisualiser ou télécharger son certificat individuel.</p>}
                 </Card>
             </div>
