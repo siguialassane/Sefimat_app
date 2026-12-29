@@ -24,16 +24,32 @@ async function getBackgroundDataUrl() {
     return cachedBackgroundDataUrl;
 }
 
-function cropPhoto(image, width, height) {
+// Zone disponible pour la photo (en coordonnées 1005 × 1300) :
+// Efface l'ancien cadre paysage (702.8, 290.9)..(916.3, 420.9) et centre
+// la photo dans son ratio réel (portrait 3:4, carré 1:1 ou paysage) entre
+// la bannière (y=257) et le tableau (y=456), sans jamais couper le visage.
+const PHOTO_PLACEHOLDER = { x: 698, y: 286, w: 222, h: 138 };
+const PHOTO_SLOT = { centerX: 809.5, centerY: 356, maxW: 196, maxH: 164 };
+
+function preparePhoto(image, maxW, maxH) {
+    const natW = image.naturalWidth || 1;
+    const natH = image.naturalHeight || 1;
+    const scale = Math.min(maxW / natW, maxH / natH);
+    const displayW = natW * scale;
+    const displayH = natH * scale;
+
     const canvas = document.createElement("canvas");
-    canvas.width = width * 2;
-    canvas.height = height * 2;
+    canvas.width = Math.max(1, Math.round(displayW * 2.5));
+    canvas.height = Math.max(1, Math.round(displayH * 2.5));
     const context = canvas.getContext("2d");
-    const scale = Math.max(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight);
-    const drawWidth = image.naturalWidth * scale;
-    const drawHeight = image.naturalHeight * scale;
-    context.drawImage(image, (canvas.width - drawWidth) / 2, (canvas.height - drawHeight) * 0.08, drawWidth, drawHeight);
-    return canvas.toDataURL("image/jpeg", 0.9);
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return {
+        dataUrl: canvas.toDataURL("image/jpeg", 0.92),
+        displayW,
+        displayH,
+    };
 }
 
 async function drawBulletinPage(pdf, backgroundDataUrl, note, rank, appreciation) {
@@ -79,8 +95,18 @@ async function drawBulletinPage(pdf, backgroundDataUrl, note, rank, appreciation
     if (inscription.photo_url) {
         try {
             const photo = await loadImage(inscription.photo_url);
-            const cropped = cropPhoto(photo, 210, 128);
-            pdf.addImage(cropped, "JPEG", 704 * sx, 292 * sy, 210 * sx, 128 * sy, undefined, "FAST");
+            const { dataUrl, displayW, displayH } = preparePhoto(photo, PHOTO_SLOT.maxW, PHOTO_SLOT.maxH);
+            // Effacer l'ancien cadre gris paysage du modèle
+            cover(PHOTO_PLACEHOLDER.x, PHOTO_PLACEHOLDER.y, PHOTO_PLACEHOLDER.w, PHOTO_PLACEHOLDER.h);
+            const px = (PHOTO_SLOT.centerX - displayW / 2) * sx;
+            const py = (PHOTO_SLOT.centerY - displayH / 2) * sy;
+            const pw = displayW * sx;
+            const ph = displayH * sy;
+            pdf.addImage(dataUrl, "JPEG", px, py, pw, ph, undefined, "FAST");
+            // Fin cadre gris discret autour de la photo
+            pdf.setDrawColor(203, 213, 225);
+            pdf.setLineWidth(0.75);
+            pdf.rect(px, py, pw, ph, "S");
         } catch {
             photoError = true;
         }
