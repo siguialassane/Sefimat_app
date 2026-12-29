@@ -46,11 +46,16 @@ function formatAnswerValue(question, answers) {
 function EnqueteDetailModal({ item, onClose }) {
     useEffect(() => {
         if (!item) return;
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
         const onKey = (e) => {
             if (e.key === "Escape") onClose();
         };
         window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
+        return () => {
+            document.body.style.overflow = prevOverflow;
+            window.removeEventListener("keydown", onKey);
+        };
     }, [item, onClose]);
 
     if (!item) return null;
@@ -59,14 +64,14 @@ function EnqueteDetailModal({ item, onClose }) {
 
     return (
         <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 overscroll-none"
             onClick={onClose}
         >
             <div
-                className="w-full sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark shadow-2xl overflow-hidden"
+                className="w-full sm:max-w-2xl max-h-[85dvh] sm:max-h-[88dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark shadow-2xl overflow-hidden"
                 onClick={(e) => e.stopPropagation()}
             >
-                <div className="px-5 py-4 border-b border-border-light dark:border-border-dark flex items-start justify-between gap-3">
+                <div className="shrink-0 px-5 py-4 border-b border-border-light dark:border-border-dark flex items-start justify-between gap-3">
                     <div className="min-w-0">
                         <h2 className="text-lg font-bold text-text-main dark:text-white truncate">
                             {item.nom || ""} {item.prenom || ""}
@@ -83,7 +88,7 @@ function EnqueteDetailModal({ item, onClose }) {
                     </Button>
                 </div>
 
-                <div className="p-5 overflow-y-auto space-y-5">
+                <div className="flex-1 min-h-0 p-5 overflow-y-auto overscroll-contain space-y-5">
                     {ENQUETE_SECTIONS.map((sec) => (
                         <div key={sec.id} className="space-y-2.5">
                             <h3 className="text-sm font-bold text-emerald-700 dark:text-emerald-400 border-b border-border-light dark:border-border-dark pb-1">
@@ -105,7 +110,7 @@ function EnqueteDetailModal({ item, onClose }) {
                     ))}
                 </div>
 
-                <div className="p-4 border-t border-border-light dark:border-border-dark flex justify-end">
+                <div className="shrink-0 p-4 border-t border-border-light dark:border-border-dark flex justify-end pb-[calc(1rem+env(safe-area-inset-bottom))]">
                     <Button variant="outline" className="w-full sm:w-auto" onClick={onClose}>
                         Fermer
                     </Button>
