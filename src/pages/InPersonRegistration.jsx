@@ -24,7 +24,7 @@ import {
     Smartphone,
     X,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { supabase, SUPABASE_SCHEMA } from "@/lib/supabase";
 import { QRCodeSVG } from "qrcode.react";
 import { useAuth, useData } from "@/contexts";
 import { uploadPhoto } from "@/lib/storage";
@@ -250,7 +250,7 @@ export function InPersonRegistration() {
         if (!dossier?.id) return;
         const channel = supabase.channel(`photo-qr-dos-${dossier.id}`).on(
             "postgres_changes",
-            { event: "*", schema: "public", table: "photo_sessions", filter: `inscription_id=eq.${dossier.id}` },
+            { event: "*", schema: SUPABASE_SCHEMA, table: "photo_sessions", filter: `inscription_id=eq.${dossier.id}` },
             (payload) => {
                 const row = payload.new;
                 if (row?.photo_url && row?.status === "used") {

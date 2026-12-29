@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { supabase } from '../lib/supabase';
+import { supabase, SUPABASE_SCHEMA } from '../lib/supabase';
 import {
   getFinanceCollectedAmount,
   getPendingAmount,
@@ -12,7 +12,7 @@ import { isInSecretariatScope } from '../lib/secretariat';
 import { isExcluScientifique } from '../lib/scientifique';
 import { DataContext } from './data-context';
 
-const DATA_CACHE_KEY = 'sefimap-data-cache-v1';
+const DATA_CACHE_KEY = 'sefimap-data-cache-v2';
 const DATA_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes
 
 function readDataCache() {
@@ -541,7 +541,7 @@ export function DataProvider({ children }) {
       .channel("caisse-realtime")
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "paiements" },
+        { event: "INSERT", schema: SUPABASE_SCHEMA, table: "paiements" },
         (payload) => {
           const row = payload?.new;
           if (row) applyRealtimePaiement("INSERT", row);
@@ -552,28 +552,28 @@ export function DataProvider({ children }) {
       )
       .on(
         "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "paiements" },
+        { event: "UPDATE", schema: SUPABASE_SCHEMA, table: "paiements" },
         (payload) => {
           if (payload?.new?.id) applyRealtimePaiement("UPDATE", payload.new);
         }
       )
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "inscriptions" },
+        { event: "INSERT", schema: SUPABASE_SCHEMA, table: "inscriptions" },
         (payload) => {
           if (payload?.new?.id) applyRealtimeInscription("INSERT", payload.new);
         }
       )
       .on(
         "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "inscriptions" },
+        { event: "UPDATE", schema: SUPABASE_SCHEMA, table: "inscriptions" },
         (payload) => {
           if (payload?.new?.id) applyRealtimeInscription("UPDATE", payload.new);
         }
       )
       .on(
         "postgres_changes",
-        { event: "DELETE", schema: "public", table: "inscriptions" },
+        { event: "DELETE", schema: SUPABASE_SCHEMA, table: "inscriptions" },
         (payload) => {
           if (payload?.old?.id) applyRealtimeInscription("DELETE", payload.old);
         }

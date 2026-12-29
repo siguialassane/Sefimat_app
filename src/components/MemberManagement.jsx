@@ -2,7 +2,7 @@ import { useBadgeSheets } from "@/hooks/useBadgeSheets";
 import { BadgeLots, BadgeProgress } from "@/components/BadgeLots";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Copy, Download, RefreshCw, Trash2 } from "lucide-react";
-import { supabase as memberClient } from "@/lib/supabase";
+import { supabase as memberClient, SUPABASE_SCHEMA } from "@/lib/supabase";
 import { GuestBadge } from "@/components/GuestBadge";
 import { GUEST_BADGES } from "@/lib/guestBadges";
 import { MemberBadge } from "@/components/MemberBadge";
@@ -91,7 +91,7 @@ export function MemberManagement({ guests = false }) {
         const initialLoad = setTimeout(() => load(false), 0);
         let debounceTimer = null;
         const channel = memberClient.channel(table)
-            .on("postgres_changes", { event: "*", schema: "public", table }, () => {
+            .on("postgres_changes", { event: "*", schema: SUPABASE_SCHEMA, table }, () => {
                 if (debounceTimer) clearTimeout(debounceTimer);
                 debounceTimer = setTimeout(() => load(false), 1200);
             })
