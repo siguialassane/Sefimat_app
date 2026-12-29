@@ -1,10 +1,13 @@
 export const CERTIFICATE_BATCH_SIZE = 20;
 
-export const SOUVENIR_BODY_TEXT =
-    "Chaque étape compte, même les petites ! Ne sous-estime jamais les progrès que tu fais, même si cela te semble lent. L'apprentissage est un voyage, pas une course. Les défis sont là pour te rendre plus fort et plus sage. Garde confiance en toi et continue d'avancer, parce que chaque jour passé à apprendre est un pas vers tes rêves.";
+export const SOUVENIR_BODY_PARAGRAPHS = [
+    "N'abandonne jamais, même quand c'est difficile ! Chaque effort que tu fais aujourd'hui prépare ta réussite de demain. Apprendre, ce n'est pas être parfait tout de suite, c'est tomber, se relever et continuer avec plus de courage.",
+    "Les autres peuvent douter de toi, mais toi, ne doute jamais de toi. Tu as en toi la force, l'intelligence et la patience pour aller loin. Chaque page que tu lis, chaque exercice que tu fais, chaque jour où tu persévères te rapproche de ton objectif.",
+    "Continue de croire en tes rêves, travaille avec le cœur et reste discipliné.",
+];
 
 export const SOUVENIR_CLOSING_TEXT =
-    "Tu es capable de grandes choses, ne l'oublie jamais !";
+    "Tu es né pour réussir, ne l'oublie jamais !";
 
 const templateCache = new Map();
 
@@ -103,7 +106,7 @@ async function generateSouvenirCardsPdf({ people, fileName }) {
     const rightW = 150;
     const rightCenterX = rightX + rightW / 2;
 
-    const bodyText = sanitizePdfText(SOUVENIR_BODY_TEXT);
+    const bodyParagraphs = SOUVENIR_BODY_PARAGRAPHS.map((p) => sanitizePdfText(p));
     const closingText = sanitizePdfText(SOUVENIR_CLOSING_TEXT);
 
     for (let index = 0; index < people.length; index += 1) {
@@ -187,11 +190,11 @@ async function generateSouvenirCardsPdf({ people, fileName }) {
                     nameSize -= 1;
                     pdf.setFontSize(nameSize);
                 }
-                pdf.text(label, rightCenterX, 74, { align: "center", baseline: "middle" });
+                pdf.text(label, rightCenterX, 68, { align: "center", baseline: "middle" });
             } else {
-                const startY = 69;
+                const startY = 64;
                 lines.slice(0, 2).forEach((line, idx) => {
-                    pdf.text(line, rightCenterX, startY + idx * (nameSize * 0.44), {
+                    pdf.text(line, rightCenterX, startY + idx * (nameSize * 0.42), {
                         align: "center",
                         baseline: "middle",
                     });
@@ -199,24 +202,30 @@ async function generateSouvenirCardsPdf({ people, fileName }) {
             }
         }
 
-        // Paragraphe d'encouragement
+        // Paragraphes d'encouragement
         pdf.setFont("helvetica", "normal");
         pdf.setTextColor(30, 41, 59);
-        pdf.setFontSize(13.5);
-        const bodyLines = pdf.splitTextToSize(bodyText, rightW - 6);
-        let cursorY = 102;
-        const lineHeight = 8.4;
-        for (const line of bodyLines) {
-            pdf.text(line, rightX + 3, cursorY);
-            cursorY += lineHeight;
-        }
+        pdf.setFontSize(11.5);
+        let cursorY = 89;
+        const lineHeight = 5.8;
+        const paragraphGap = 3.5;
+        bodyParagraphs.forEach((paragraph, pIdx) => {
+            const bodyLines = pdf.splitTextToSize(paragraph, rightW - 6);
+            for (const line of bodyLines) {
+                pdf.text(line, rightX + 3, cursorY);
+                cursorY += lineHeight;
+            }
+            if (pIdx < bodyParagraphs.length - 1) {
+                cursorY += paragraphGap;
+            }
+        });
 
         // Phrase de conclusion en gras centrée
         pdf.setFont("helvetica", "bold");
         pdf.setTextColor(0, 0, 0);
-        pdf.setFontSize(13.5);
-        const closingY = Math.max(cursorY + 12, 168);
-        pdf.text(closingText, rightCenterX, Math.min(closingY, 182), { align: "center" });
+        pdf.setFontSize(12.5);
+        const closingY = Math.min(Math.max(cursorY + 8, 174), 186);
+        pdf.text(closingText, rightCenterX, closingY, { align: "center" });
 
         // Laisser le navigateur respirer sur les gros lots
         if ((index + 1) % 3 === 0) {

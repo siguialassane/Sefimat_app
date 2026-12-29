@@ -6,7 +6,7 @@ import { isInSecretariatScope } from "@/lib/secretariat";
 import {
     formatCertificateName,
     generateCertificatesPdf,
-    SOUVENIR_BODY_TEXT,
+    SOUVENIR_BODY_PARAGRAPHS,
     SOUVENIR_CLOSING_TEXT,
 } from "@/lib/certificatePdf";
 import { Button } from "@/components/ui/button";
@@ -556,27 +556,38 @@ export function CertificateManagement() {
                                     >
                                         {fullName || "NOM ET PRÉNOM"}
                                     </div>
-                                    <p
+                                    <div
                                         style={{
                                             position: "relative",
-                                            color: "#1E293B",
-                                            fontFamily: "Arial, sans-serif",
-                                            fontSize: "1.65cqw",
-                                            lineHeight: 1.55,
-                                            margin: 0,
+                                            display: "flex",
+                                            flexDirection: "column",
+                                            gap: "0.9cqw",
                                         }}
                                     >
-                                        {SOUVENIR_BODY_TEXT}
-                                    </p>
+                                        {SOUVENIR_BODY_PARAGRAPHS.map((paragraph, idx) => (
+                                            <p
+                                                key={idx}
+                                                style={{
+                                                    color: "#1E293B",
+                                                    fontFamily: "Arial, sans-serif",
+                                                    fontSize: "1.35cqw",
+                                                    lineHeight: 1.45,
+                                                    margin: 0,
+                                                }}
+                                            >
+                                                {paragraph}
+                                            </p>
+                                        ))}
+                                    </div>
                                     <p
                                         style={{
                                             position: "relative",
                                             color: "#000",
                                             fontFamily: "Arial, sans-serif",
                                             fontWeight: 700,
-                                            fontSize: "1.7cqw",
+                                            fontSize: "1.55cqw",
                                             textAlign: "center",
-                                            margin: "2% 0 0",
+                                            margin: "1.5% 0 0",
                                         }}
                                     >
                                         {SOUVENIR_CLOSING_TEXT}
