@@ -12,6 +12,20 @@ import { determinerNiveau, choisirClasseDisponible, NIVEAU_LABELS } from "@/lib/
 import { isExcluScientifique } from "@/lib/scientifique";
 import { notify } from "@/components/ui/toast";
 
+const NOTE_FIELDS = ['note_entree', 'note_cahiers', 'note_conduite', 'note_sortie'];
+
+function countFilledNotes(note) {
+    if (!note) return 0;
+    let count = 0;
+    for (const field of NOTE_FIELDS) {
+        const val = note[field];
+        if (val !== null && val !== undefined && val !== '' && !Number.isNaN(Number(val))) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
 export function GestionNotes() {
     const {
         notesExamens,
@@ -26,35 +40,57 @@ export function GestionNotes() {
     const [searchTerm, setSearchTerm] = useState("");
     const [filterNiveau, setFilterNiveau] = useState("all");
     const [filterClasse, setFilterClasse] = useState("all");
+    const [filterNbNotes, setFilterNbNotes] = useState("all");
     const [editingNotes, setEditingNotes] = useState({});
     const [savingIds, setSavingIds] = useState(new Set());
     const [successIds, setSuccessIds] = useState(new Set());
     // pagination déclarée après notesFiltrees
 
-    // Filtrer les notes
+    // Base filtrée (hors filtre nombre de notes) pour afficher les compteurs exacts dans le sélecteur
+    const notesBase = useMemo(() => {
+        return notesExamens.filter(note => {
+            // Pépinière : exclu de la cellule scientifique
+            if (isExcluScientifique(note.inscription)) return false;
+            // Filtre recherche
+            if (searchTerm) {
+                const search = searchTerm.toLowerCase();
+                const nom = note.inscription?.nom?.toLowerCase() || '';
+                const prenom = note.inscription?.prenom?.toLowerCase() || '';
+                if (!nom.includes(search) && !prenom.includes(search)) {
+                    return false;
+                }
+            }
+            // Filtre niveau
+            if (filterNiveau !== 'all' && note.niveau_attribue !== filterNiveau) {
+                return false;
+            }
+            // Filtre classe
+            if (filterClasse !== 'all' && String(note.classe_id) !== filterClasse) {
+                return false;
+            }
+            return true;
+        });
+    }, [notesExamens, searchTerm, filterNiveau, filterClasse]);
+
+    const nbNotesStats = useMemo(() => {
+        const byCount = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 };
+        let incomplete = 0;
+        for (const note of notesBase) {
+            const c = countFilledNotes(note);
+            byCount[c] = (byCount[c] || 0) + 1;
+            if (c < 4) incomplete += 1;
+        }
+        return { total: notesBase.length, incomplete, byCount };
+    }, [notesBase]);
+
+    // Filtrer les notes (y compris par nombre de notes saisies)
     const notesFiltrees = useMemo(() => {
-        return notesExamens
+        return notesBase
             .filter(note => {
-                // Pépinière : exclu de la cellule scientifique
-                if (isExcluScientifique(note.inscription)) return false;
-                // Filtre recherche
-                if (searchTerm) {
-                    const search = searchTerm.toLowerCase();
-                    const nom = note.inscription?.nom?.toLowerCase() || '';
-                    const prenom = note.inscription?.prenom?.toLowerCase() || '';
-                    if (!nom.includes(search) && !prenom.includes(search)) {
-                        return false;
-                    }
-                }
-                // Filtre niveau
-                if (filterNiveau !== 'all' && note.niveau_attribue !== filterNiveau) {
-                    return false;
-                }
-                // Filtre classe
-                if (filterClasse !== 'all' && String(note.classe_id) !== filterClasse) {
-                    return false;
-                }
-                return true;
+                if (filterNbNotes === 'all') return true;
+                const nb = countFilledNotes(note);
+                if (filterNbNotes === 'incomplete') return nb < 4;
+                return nb === Number(filterNbNotes);
             })
             .sort((a, b) => {
                 // Trier par classe puis par nom
@@ -63,7 +99,7 @@ export function GestionNotes() {
                 }
                 return (a.inscription?.nom || '').localeCompare(b.inscription?.nom || '');
             });
-    }, [notesExamens, searchTerm, filterNiveau, filterClasse]);
+    }, [notesBase, filterNbNotes]);
 
     const pagination = usePagination(notesFiltrees, 15);
 
@@ -368,7 +404,7 @@ export function GestionNotes() {
                         className="pl-10"
                     />
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                     <Select
                         value={filterNiveau}
                         onValueChange={setFilterNiveau}
@@ -389,6 +425,20 @@ export function GestionNotes() {
                             </option>
                         ))}
                     </Select>
+                    <Select
+                        value={filterNbNotes}
+                        onValueChange={setFilterNbNotes}
+                    >
+                        <option value="all">Toutes les notes ({nbNotesStats.total})</option>
+                        <option value="incomplete">Incomplets (&lt; 4 notes) ({nbNotesStats.incomplete})</option>
+                        {nbNotesStats.byCount[0] > 0 && (
+                            <option value="0">0 note ({nbNotesStats.byCount[0]})</option>
+                        )}
+                        <option value="1">1 note uniquement ({nbNotesStats.byCount[1]})</option>
+                        <option value="2">2 notes ({nbNotesStats.byCount[2]})</option>
+                        <option value="3">3 notes ({nbNotesStats.byCount[3]})</option>
+                        <option value="4">4 notes — Complet ({nbNotesStats.byCount[4]})</option>
+                    </Select>
                 </div>
             </div>
 
@@ -404,7 +454,9 @@ export function GestionNotes() {
                         <div className="text-center py-12">
                             <Filter className="h-12 w-12 text-text-secondary mx-auto mb-4" />
                             <p className="text-text-secondary">
-                                Aucun participant avec une note d'entrée
+                                {filterNbNotes !== 'all' || filterNiveau !== 'all' || filterClasse !== 'all' || searchTerm
+                                    ? "Aucun participant ne correspond aux filtres sélectionnés"
+                                    : "Aucun participant avec une note d'entrée"}
                             </p>
                         </div>
                     ) : (
@@ -428,6 +480,12 @@ export function GestionNotes() {
                                         const isSaving = savingIds.has(note.id);
                                         const isSuccess = successIds.has(note.id);
                                         const hasEdits = editingNotes[note.id] && Object.keys(editingNotes[note.id]).length > 0;
+                                        const nbNotes = countFilledNotes(note);
+                                        const nbBadgeClass = nbNotes === 4
+                                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                            : nbNotes >= 2
+                                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                                : "bg-red-500/15 text-red-700 dark:text-red-300";
 
                                         return (
                                             <tr
@@ -452,9 +510,14 @@ export function GestionNotes() {
                                                             <p className="font-medium text-sm text-text-main dark:text-white">
                                                                 {note.inscription?.nom} {note.inscription?.prenom}
                                                             </p>
-                                                            <p className="text-xs text-text-secondary">
-                                                                {getDortoirNom(note.inscription?.dortoir_id)}
-                                                            </p>
+                                                            <div className="flex items-center gap-1.5 mt-0.5">
+                                                                <p className="text-xs text-text-secondary">
+                                                                    {getDortoirNom(note.inscription?.dortoir_id)}
+                                                                </p>
+                                                                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${nbBadgeClass}`}>
+                                                                    {nbNotes}/4
+                                                                </span>
+                                                            </div>
                                                         </div>
                                                     </div>
                                                 </td>
