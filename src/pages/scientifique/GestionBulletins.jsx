@@ -99,6 +99,7 @@ export default function GestionBulletins() {
     const [filtreNiveau, setFiltreNiveau] = useState('');
     const [filtreClasse, setFiltreClasse] = useState('');
     const [filtreRang, setFiltreRang] = useState('');
+    const [selectedIds, setSelectedIds] = useState(() => new Set());
     const [refreshing, setRefreshing] = useState(false);
 
     // Fonction de rafraîchissement
@@ -213,6 +214,48 @@ export default function GestionBulletins() {
     }, [participantsAvecNotes, calculerRang]);
     const pagination = usePagination(participantsFiltres, 15);
 
+    // Sélection manuelle (case à cocher par ligne + téléchargement groupé en 1 PDF)
+    const toggleSelect = useCallback((noteId) => {
+        setSelectedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(noteId)) next.delete(noteId);
+            else next.add(noteId);
+            return next;
+        });
+    }, []);
+
+    const pageAllSelected = pagination.pageItems.length > 0 && pagination.pageItems.every((n) => selectedIds.has(n.id));
+
+    const toggleSelectPage = useCallback(() => {
+        setSelectedIds((prev) => {
+            const next = new Set(prev);
+            const allOnPage = pagination.pageItems.every((n) => next.has(n.id));
+            if (allOnPage) {
+                pagination.pageItems.forEach((n) => next.delete(n.id));
+            } else {
+                pagination.pageItems.forEach((n) => next.add(n.id));
+            }
+            return next;
+        });
+    }, [pagination.pageItems]);
+
+    const selectAllFiltered = useCallback(() => {
+        setSelectedIds((prev) => {
+            const next = new Set(prev);
+            participantsFiltres.forEach((n) => next.add(n.id));
+            return next;
+        });
+    }, [participantsFiltres]);
+
+    const clearSelection = useCallback(() => {
+        setSelectedIds(new Set());
+    }, []);
+
+    const selectedNotes = useMemo(
+        () => participantsAvecNotes.filter((n) => selectedIds.has(n.id)),
+        [participantsAvecNotes, selectedIds]
+    );
+
     // Générer un SEUL fichier PDF multi-pages pour un lot de bulletins
     const genererLotBulletinsPdf = useCallback(async (notesList, fileBaseName, key = 'batch', classIdToMark = null) => {
         if (!notesList || notesList.length === 0) {
@@ -277,6 +320,20 @@ export default function GestionBulletins() {
             setExportProgress({ current: 0, total: 0 });
         }
     }, [participantsAvecNotes, calculerRang]);
+
+    // Liste des participants
+    // (section header + barre d'action sélection groupée)
+    const genererSelectionBulletins = useCallback(async () => {
+        if (selectedNotes.length === 0) {
+            notify.warning('Cochez au moins un participant pour télécharger la sélection.', { title: 'Aucune sélection' });
+            return;
+        }
+        await genererLotBulletinsPdf(
+            selectedNotes,
+            `selection_${selectedNotes.length}_bulletins`,
+            'selection'
+        );
+    }, [selectedNotes, genererLotBulletinsPdf]);
 
     // Classes uniques pour le filtre et le téléchargement groupé par classe
     const classesUniques = useMemo(() => {
@@ -606,11 +663,65 @@ export default function GestionBulletins() {
 
             {/* Liste des participants */}
             <Card>
-                <CardHeader>
+                <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <CardTitle className="flex items-center gap-2">
                         <GraduationCap className="h-5 w-5" />
                         Participants avec notes complètes ({participantsFiltres.length})
                     </CardTitle>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {selectedNotes.length > 0 ? (
+                            <>
+                                <Badge variant="default" className="px-2.5 py-1 text-xs">
+                                    {selectedNotes.length} sélectionné{selectedNotes.length > 1 ? 's' : ''}
+                                </Badge>
+                                <Button
+                                    size="sm"
+                                    onClick={genererSelectionBulletins}
+                                    disabled={exporting}
+                                    className="gap-1.5"
+                                >
+                                    {exporting && exportingKey === 'selection' ? (
+                                        <>
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                            PDF ({exportProgress.current}/{exportProgress.total})
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Download className="h-3.5 w-3.5" />
+                                            Télécharger la sélection ({selectedNotes.length} p.)
+                                        </>
+                                    )}
+                                </Button>
+                                {participantsFiltres.length > pagination.pageItems.length && selectedNotes.length < participantsFiltres.length && (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={selectAllFiltered}
+                                        disabled={exporting}
+                                    >
+                                        Tout cocher ({participantsFiltres.length})
+                                    </Button>
+                                )}
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={clearSelection}
+                                    disabled={exporting}
+                                >
+                                    Tout décocher
+                                </Button>
+                            </>
+                        ) : participantsFiltres.length > 0 ? (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={selectAllFiltered}
+                                disabled={exporting}
+                            >
+                                Tout cocher ({participantsFiltres.length})
+                            </Button>
+                        ) : null}
+                    </div>
                 </CardHeader>
                 <CardContent>
                     {participantsFiltres.length === 0 ? (
@@ -627,6 +738,16 @@ export default function GestionBulletins() {
                             <table className="w-full">
                                 <thead>
                                     <tr className="border-b dark:border-slate-700">
+                                        <th className="p-3 w-10 text-center">
+                                            <input
+                                                type="checkbox"
+                                                checked={pageAllSelected}
+                                                onChange={toggleSelectPage}
+                                                aria-label="Sélectionner toute la page"
+                                                title="Sélectionner / désélectionner cette page"
+                                                className="h-4 w-4 rounded border-gray-300 text-primary accent-primary cursor-pointer"
+                                            />
+                                        </th>
                                         <th className="text-left p-3 text-text-secondary font-medium">Photo</th>
                                         <th className="text-left p-3 text-text-secondary font-medium">Nom & Prénom</th>
                                         <th className="text-left p-3 text-text-secondary font-medium">Classe</th>
@@ -643,12 +764,26 @@ export default function GestionBulletins() {
                                     {pagination.pageItems.map((note) => {
                                         const moyenne = parseFloat(note.moyenne);
                                         const appreciation = getAppreciation(moyenne);
+                                        const isSelected = selectedIds.has(note.id);
                                         
                                         return (
                                             <tr 
                                                 key={note.id}
-                                                className="border-b dark:border-slate-700/50 hover:bg-gray-50 dark:hover:bg-slate-800/50"
+                                                className={`border-b dark:border-slate-700/50 transition-colors ${
+                                                    isSelected
+                                                        ? 'bg-primary/10 dark:bg-primary/15'
+                                                        : 'hover:bg-gray-50 dark:hover:bg-slate-800/50'
+                                                }`}
                                             >
+                                                <td className="p-3 text-center">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={isSelected}
+                                                        onChange={() => toggleSelect(note.id)}
+                                                        aria-label={`Sélectionner ${note.inscription?.nom || ''} ${note.inscription?.prenom || ''}`}
+                                                        className="h-4 w-4 rounded border-gray-300 text-primary accent-primary cursor-pointer"
+                                                    />
+                                                </td>
                                                 <td className="p-3">
                                                     {note.inscription?.photo_url ? (
                                                         <LazyImage
