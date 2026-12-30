@@ -26,6 +26,23 @@ function countFilledNotes(note) {
     return count;
 }
 
+function matchesRankFilter(rank, rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return true;
+    if (!rank) return false;
+    const rangeMatch = q.match(/^(\d+)\s*[-àa]\s*(\d+)$/i);
+    if (rangeMatch) {
+        const min = Math.min(Number(rangeMatch[1]), Number(rangeMatch[2]));
+        const max = Math.max(Number(rangeMatch[1]), Number(rangeMatch[2]));
+        return rank >= min && rank <= max;
+    }
+    const exact = Number(q);
+    if (!Number.isNaN(exact) && exact > 0) {
+        return rank === exact;
+    }
+    return true;
+}
+
 export function GestionNotes() {
     const {
         notesExamens,
@@ -41,10 +58,28 @@ export function GestionNotes() {
     const [filterNiveau, setFilterNiveau] = useState("all");
     const [filterClasse, setFilterClasse] = useState("all");
     const [filterNbNotes, setFilterNbNotes] = useState("all");
+    const [filterRang, setFilterRang] = useState("");
     const [editingNotes, setEditingNotes] = useState({});
     const [savingIds, setSavingIds] = useState(new Set());
     const [successIds, setSuccessIds] = useState(new Set());
     // pagination déclarée après notesFiltrees
+
+    // Précalculer le rang de chaque participant dans sa classe (Map note.id -> rang numérique)
+    const rangParNoteId = useMemo(() => {
+        const parClasse = new Map();
+        for (const n of notesExamens || []) {
+            if (!n.classe_id || n.moyenne === null || n.moyenne === undefined) continue;
+            if (isExcluScientifique(n.inscription)) continue;
+            if (!parClasse.has(n.classe_id)) parClasse.set(n.classe_id, []);
+            parClasse.get(n.classe_id).push(n);
+        }
+        const map = new Map();
+        for (const list of parClasse.values()) {
+            list.sort((a, b) => parseFloat(b.moyenne) - parseFloat(a.moyenne));
+            list.forEach((n, idx) => map.set(n.id, idx + 1));
+        }
+        return map;
+    }, [notesExamens]);
 
     // Base filtrée (hors filtre nombre de notes) pour afficher les compteurs exacts dans le sélecteur
     const notesBase = useMemo(() => {
@@ -83,23 +118,35 @@ export function GestionNotes() {
         return { total: notesBase.length, incomplete, byCount };
     }, [notesBase]);
 
-    // Filtrer les notes (y compris par nombre de notes saisies)
+    // Filtrer les notes (y compris par nombre de notes saisies et par rang dans la classe)
     const notesFiltrees = useMemo(() => {
+        const hasRangFilter = filterRang.trim() !== '';
         return notesBase
             .filter(note => {
-                if (filterNbNotes === 'all') return true;
-                const nb = countFilledNotes(note);
-                if (filterNbNotes === 'incomplete') return nb < 4;
-                return nb === Number(filterNbNotes);
+                if (filterNbNotes !== 'all') {
+                    const nb = countFilledNotes(note);
+                    if (filterNbNotes === 'incomplete' && nb >= 4) return false;
+                    if (filterNbNotes !== 'incomplete' && nb !== Number(filterNbNotes)) return false;
+                }
+                if (hasRangFilter) {
+                    const rang = rangParNoteId.get(note.id) || null;
+                    if (!matchesRankFilter(rang, filterRang)) return false;
+                }
+                return true;
             })
             .sort((a, b) => {
-                // Trier par classe puis par nom
+                // Trier par classe puis par rang (si filtre rang actif) ou par nom
                 if (a.classe?.nom !== b.classe?.nom) {
                     return (a.classe?.nom || '').localeCompare(b.classe?.nom || '');
                 }
+                if (hasRangFilter) {
+                    const rA = rangParNoteId.get(a.id) ?? 9999;
+                    const rB = rangParNoteId.get(b.id) ?? 9999;
+                    if (rA !== rB) return rA - rB;
+                }
                 return (a.inscription?.nom || '').localeCompare(b.inscription?.nom || '');
             });
-    }, [notesBase, filterNbNotes]);
+    }, [notesBase, filterNbNotes, filterRang, rangParNoteId]);
 
     const pagination = usePagination(notesFiltrees, 15);
 
@@ -358,28 +405,13 @@ export function GestionNotes() {
         niveau_superieur: { label: 'Niveau Supérieur', color: 'success' },
     };
 
-    // Calculer le rang d'un participant dans sa classe
+    // Calculer le rang d'un participant dans sa classe (via le cache précalculé)
     const calculerRang = useCallback((note) => {
-        if (!note.moyenne || !note.classe_id) return '-';
-
-        // Filtrer les participants de la même classe avec une moyenne
-        const memeClasse = notesExamens.filter(n =>
-            n.classe_id === note.classe_id &&
-            n.moyenne !== null &&
-            n.moyenne !== undefined &&
-            !isExcluScientifique(n.inscription)
-        );
-
-        // Trier par moyenne décroissante
-        const triee = [...memeClasse].sort((a, b) => parseFloat(b.moyenne) - parseFloat(a.moyenne));
-
-        // Trouver le rang
-        const rang = triee.findIndex(n => n.id === note.id) + 1;
-
-        if (rang === 0) return '-';
+        const rang = rangParNoteId.get(note.id);
+        if (!rang) return '-';
         if (rang === 1) return '1er';
         return `${rang}ème`;
-    }, [notesExamens]);
+    }, [rangParNoteId]);
 
     return (
         <div className="p-4 lg:p-6 space-y-6">
@@ -439,6 +471,15 @@ export function GestionNotes() {
                         <option value="3">3 notes ({nbNotesStats.byCount[3]})</option>
                         <option value="4">4 notes — Complet ({nbNotesStats.byCount[4]})</option>
                     </Select>
+                    <Input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Rang (ex: 1 ou 1-3)"
+                        title="Rechercher un rang précis (ex: 1) ou une plage (ex: 1-3) dans la classe sélectionnée"
+                        value={filterRang}
+                        onChange={(e) => setFilterRang(e.target.value)}
+                        className="w-40"
+                    />
                 </div>
             </div>
 
@@ -454,7 +495,7 @@ export function GestionNotes() {
                         <div className="text-center py-12">
                             <Filter className="h-12 w-12 text-text-secondary mx-auto mb-4" />
                             <p className="text-text-secondary">
-                                {filterNbNotes !== 'all' || filterNiveau !== 'all' || filterClasse !== 'all' || searchTerm
+                                {filterNbNotes !== 'all' || filterNiveau !== 'all' || filterClasse !== 'all' || searchTerm || filterRang.trim()
                                     ? "Aucun participant ne correspond aux filtres sélectionnés"
                                     : "Aucun participant avec une note d'entrée"}
                             </p>

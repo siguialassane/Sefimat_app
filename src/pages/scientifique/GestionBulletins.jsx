@@ -65,6 +65,23 @@ const NIVEAU_TEXT = {
     niveau_superieur: 'Niveau Supérieur',
 };
 
+function matchesRankFilter(rank, rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return true;
+    if (!rank) return false;
+    const rangeMatch = q.match(/^(\d+)\s*[-àa]\s*(\d+)$/i);
+    if (rangeMatch) {
+        const min = Math.min(Number(rangeMatch[1]), Number(rangeMatch[2]));
+        const max = Math.max(Number(rangeMatch[1]), Number(rangeMatch[2]));
+        return rank >= min && rank <= max;
+    }
+    const exact = Number(q);
+    if (!Number.isNaN(exact) && exact > 0) {
+        return rank === exact;
+    }
+    return true;
+}
+
 export default function GestionBulletins() {
     // Utiliser le DataContext global au lieu de charger localement
     const { 
@@ -81,6 +98,7 @@ export default function GestionBulletins() {
     const [searchTerm, setSearchTerm] = useState('');
     const [filtreNiveau, setFiltreNiveau] = useState('');
     const [filtreClasse, setFiltreClasse] = useState('');
+    const [filtreRang, setFiltreRang] = useState('');
     const [refreshing, setRefreshing] = useState(false);
 
     // Fonction de rafraîchissement
@@ -114,16 +132,43 @@ export default function GestionBulletins() {
         return notesAvecClasse.filter(note => note.moyenne === null);
     }, [notesAvecClasse]);
 
-    // Appliquer les filtres
+    // Précalculer le rang de chaque participant dans sa classe (Map note.id -> rang numérique)
+    const rangParNoteId = useMemo(() => {
+        const parClasse = new Map();
+        for (const n of participantsAvecNotes) {
+            if (!n.classe_id) continue;
+            if (!parClasse.has(n.classe_id)) parClasse.set(n.classe_id, []);
+            parClasse.get(n.classe_id).push(n);
+        }
+        const map = new Map();
+        for (const list of parClasse.values()) {
+            list.sort((a, b) => parseFloat(b.moyenne) - parseFloat(a.moyenne));
+            list.forEach((n, idx) => map.set(n.id, idx + 1));
+        }
+        return map;
+    }, [participantsAvecNotes]);
+
+    // Appliquer les filtres (y compris par rang dans la classe)
     const participantsFiltres = useMemo(() => {
-        return participantsAvecNotes.filter(note => {
+        const hasRang = filtreRang.trim() !== '';
+        const list = participantsAvecNotes.filter(note => {
             const fullName = `${note.inscription?.nom || ''} ${note.inscription?.prenom || ''}`.toLowerCase();
             const matchSearch = fullName.includes(searchTerm.toLowerCase());
             const matchNiveau = !filtreNiveau || note.classe?.niveau === filtreNiveau;
             const matchClasse = !filtreClasse || String(note.classe_id) === filtreClasse;
-            return matchSearch && matchNiveau && matchClasse;
+            const matchRang = !hasRang || matchesRankFilter(rangParNoteId.get(note.id) || null, filtreRang);
+            return matchSearch && matchNiveau && matchClasse && matchRang;
         });
-    }, [participantsAvecNotes, searchTerm, filtreNiveau, filtreClasse]);
+        if (hasRang) {
+            return [...list].sort((a, b) => {
+                const cA = a.classe?.nom || '';
+                const cB = b.classe?.nom || '';
+                if (cA !== cB) return cA.localeCompare(cB, 'fr');
+                return (rangParNoteId.get(a.id) ?? 9999) - (rangParNoteId.get(b.id) ?? 9999);
+            });
+        }
+        return list;
+    }, [participantsAvecNotes, searchTerm, filtreNiveau, filtreClasse, filtreRang, rangParNoteId]);
 
     // Obtenir l'appréciation selon la moyenne
     const getAppreciation = (moyenne) => {
@@ -498,7 +543,7 @@ export default function GestionBulletins() {
             {/* Filtres */}
             <Card>
                 <CardContent className="p-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                         <div className="relative">
                             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
                             <Input
@@ -533,12 +578,22 @@ export default function GestionBulletins() {
                             ))}
                         </select>
 
+                        <Input
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="Rang (ex: 1 ou 1-3)"
+                            title="Rechercher un rang précis (ex: 1) ou une plage (ex: 1-3) dans la classe sélectionnée"
+                            value={filtreRang}
+                            onChange={(e) => setFiltreRang(e.target.value)}
+                        />
+
                         <Button
                             variant="outline"
                             onClick={() => {
                                 setSearchTerm('');
                                 setFiltreNiveau('');
                                 setFiltreClasse('');
+                                setFiltreRang('');
                             }}
                             className="gap-2"
                         >
@@ -580,6 +635,7 @@ export default function GestionBulletins() {
                                         <th className="text-left p-3 text-text-secondary font-medium">Conduite</th>
                                         <th className="text-left p-3 text-text-secondary font-medium">Sortie</th>
                                         <th className="text-left p-3 text-text-secondary font-medium">Moyenne</th>
+                                        <th className="text-left p-3 text-text-secondary font-medium">Rang</th>
                                         <th className="text-left p-3 text-text-secondary font-medium">Actions</th>
                                     </tr>
                                 </thead>
@@ -640,6 +696,13 @@ export default function GestionBulletins() {
                                                     >
                                                         {moyenne.toFixed(2)}
                                                     </span>
+                                                </td>
+                                                <td className="p-3 font-medium text-text-main dark:text-white">
+                                                    {(() => {
+                                                        const r = rangParNoteId.get(note.id);
+                                                        if (!r) return '-';
+                                                        return r === 1 ? '1er/ère' : `${r}ème`;
+                                                    })()}
                                                 </td>
                                                 <td className="p-3">
                                                     <Button
