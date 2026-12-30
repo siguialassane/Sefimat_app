@@ -79,7 +79,10 @@ async function drawBulletinPage(pdf, backgroundDataUrl, note, rank, appreciation
     };
 
     const inscription = note.inscription || {};
-    const niveau = { niveau_1: "NIVEAU 1", niveau_2: "NIVEAU 2", niveau_superieur: "NIVEAU SUPÉRIEUR" }[note.classe?.niveau] || note.classe?.nom || "—";
+    const rawClasse = note.classe?.nom?.trim();
+    const niveau = rawClasse
+        ? rawClasse.replace(/-/g, " ").toLocaleUpperCase("fr")
+        : ({ niveau_1: "NIVEAU 1", niveau_2: "NIVEAU 2", niveau_superieur: "NIVEAU SUPÉRIEUR" }[note.classe?.niveau] || "—");
     const identity = [
         [205, 298, 445, 20, inscription.reference_id || "—", 205, 314],
         [254, 328, 395, 20, ((inscription.nom || "") + " " + (inscription.prenom || "")).trim() || "—", 254, 344],
